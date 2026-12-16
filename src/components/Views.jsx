@@ -1,0 +1,489 @@
+import { useEffect, useState } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, ChatIcon, UserPlusIcon } from './Icons';
+import { CustomerRow } from './CustomerRow';
+import { CustomerHisaab } from './CustomerHisaab';
+import { fmtINR } from '../data/initialKhata';
+
+export function OverviewView({
+  customers,
+  allTransactions,
+  selectedCustomer,
+  searchQuery,
+  onClearSearch,
+  onSelectCustomerHisaab,
+  onAddEntry,
+  onOpenReminder,
+  onOpenCustomerModal,
+  onOpenEntryWithType,
+  onNavigate,
+}) {
+  const lenaCusts = customers.filter((c) => c.balance > 0);
+  const denaCusts = customers.filter((c) => c.balance < 0);
+  const lenaTotal = lenaCusts.reduce((s, c) => s + c.balance, 0);
+  const denaTotal = denaCusts.reduce((s, c) => s + Math.abs(c.balance), 0);
+
+  const todayTxs = allTransactions.filter((t) => t.isToday);
+  const todayTotal = todayTxs.reduce((s, t) => s + t.amount, 0);
+
+  const q = searchQuery.trim().toLowerCase();
+  const filteredCustomers = customers.filter(
+    (c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q)
+  );
+  const filteredTransactions = allTransactions.filter(
+    (t) => !q || `${t.customerName} ${t.note}`.toLowerCase().includes(q)
+  );
+
+  return (
+    <section className="view-pane" aria-label="Shop overview">
+      <div className="summary-grid">
+        <div className="summary-card">
+          <div className="summary-label">
+            Total Lena Hai <span className="summary-hint summary-hint--in">(You will get)</span>
+          </div>
+          <div className="summary-val num summary-val--in">{fmtINR(lenaTotal)}</div>
+          <div className="summary-sub">
+            From {lenaCusts.length} customer{lenaCusts.length === 1 ? '' : 's'}
+          </div>
+        </div>
+
+        <div className="summary-card">
+          <div className="summary-label">
+            Total Dena Hai <span className="summary-hint summary-hint--out">(You will give)</span>
+          </div>
+          <div className="summary-val num summary-val--out">{fmtINR(denaTotal)}</div>
+          <div className="summary-sub">
+            To {denaCusts.length} account{denaCusts.length === 1 ? '' : 's'}
+          </div>
+        </div>
+
+        <div className="summary-card">
+          <div className="summary-label">Today’s Transactions</div>
+          <div className="summary-val num">{fmtINR(todayTotal)}</div>
+          <div className="summary-sub">
+            {todayTxs.length} entr{todayTxs.length === 1 ? 'y' : 'ies'} recorded today
+          </div>
+        </div>
+      </div>
+
+      <div className="quick-bar" role="group" aria-label="Quick actions">
+        <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
+          <UserPlusIcon />
+          <span>Add Customer</span>
+        </button>
+        <button
+          className="quick-btn quick-btn--out"
+          type="button"
+          onClick={() => onOpenEntryWithType('udhaar')}
+        >
+          <ArrowUpIcon />
+          <span>Give Udhaar</span>
+        </button>
+        <button
+          className="quick-btn quick-btn--in"
+          type="button"
+          onClick={() => onOpenEntryWithType('jama')}
+        >
+          <ArrowDownIcon />
+          <span>Receive Payment</span>
+        </button>
+        <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
+          <ChatIcon />
+          <span>Send Reminder</span>
+        </button>
+      </div>
+
+      <div className="khata-grid">
+        <div className="khata-left">
+          <section className="card" aria-labelledby="recent-cust-heading">
+            <div className="card-head">
+              <div>
+                <h1 className="card-title" id="recent-cust-heading">
+                  Recent Customers
+                </h1>
+                <p className="card-sub">Tap any customer to open their hisaab</p>
+              </div>
+              <button className="link-btn" type="button" onClick={() => onNavigate('customers')}>
+                View all
+              </button>
+            </div>
+
+            {filteredCustomers.length > 0 ? (
+              <ul className="customer-list" role="list">
+                {filteredCustomers.slice(0, 5).map((cust) => (
+                  <CustomerRow
+                    key={cust.id}
+                    customer={cust}
+                    isActive={cust.id === selectedCustomer?.id}
+                    onAction={onSelectCustomerHisaab}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <div className="empty-box">
+                <p>No customer matched your search.</p>
+                <button className="btn btn--secondary btn--sm" type="button" onClick={onClearSearch}>
+                  Show all customers
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className="card" aria-labelledby="recent-tx-heading">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title" id="recent-tx-heading">
+                  Recent Transactions
+                </h2>
+                <p className="card-sub">Latest Udhaar &amp; Jama entries</p>
+              </div>
+              <button className="link-btn" type="button" onClick={() => onNavigate('transactions')}>
+                View all
+              </button>
+            </div>
+
+            <ul className="tx-list" role="list">
+              {filteredTransactions.slice(0, 5).map((tx) => (
+                <li className="tx-row" key={tx.id}>
+                  <div className="tx-left">
+                    <div className="tx-cust">{tx.customerName}</div>
+                    <div className="tx-time num">
+                      {tx.date} · {tx.note}
+                    </div>
+                  </div>
+                  <div className="tx-right">
+                    <span className={`tx-badge tx-badge--${tx.type}`}>
+                      {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'}
+                    </span>
+                    <span className={`tx-amt num tx-amt--${tx.type}`}>
+                      {fmtINR(tx.amount)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <CustomerHisaab
+          customer={selectedCustomer}
+          onAddEntry={onAddEntry}
+          onOpenReminder={onOpenReminder}
+        />
+      </div>
+    </section>
+  );
+}
+
+export function CustomersView({
+  customers,
+  filter,
+  onFilterChange,
+  searchQuery,
+  onSelectCustomerHisaab,
+}) {
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = customers.filter((c) => {
+    if (filter === 'lena' && c.balance <= 0) return false;
+    if (filter === 'dena' && c.balance >= 0) return false;
+    if (filter === 'settled' && c.balance !== 0) return false;
+    if (q && !`${c.name} ${c.phone}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const filters = [
+    { id: 'all', label: 'All' },
+    { id: 'lena', label: 'Lena Hai' },
+    { id: 'dena', label: 'Dena Hai' },
+    { id: 'settled', label: 'Settled' },
+  ];
+
+  return (
+    <section className="view-pane" aria-label="All customers">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Customers</h1>
+          <p className="page-sub">All customers and suppliers in your khata</p>
+        </div>
+        <div className="seg-group" role="group" aria-label="Filter customers">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              className="seg-btn"
+              type="button"
+              aria-pressed={String(filter === f.id)}
+              onClick={() => onFilterChange(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        {filtered.length > 0 ? (
+          <ul className="customer-list" role="list">
+            {filtered.map((cust) => (
+              <CustomerRow key={cust.id} customer={cust} onAction={onSelectCustomerHisaab} />
+            ))}
+          </ul>
+        ) : (
+          <div className="empty-box">
+            <p>No customers match this filter.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function TransactionsView({
+  allTransactions,
+  filter,
+  onFilterChange,
+  searchQuery,
+  onViewCustomerHisaab,
+}) {
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = allTransactions.filter((t) => {
+    if (filter !== 'all' && t.type !== filter) return false;
+    if (q && !`${t.customerName} ${t.note}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const filters = [
+    { id: 'all', label: 'All' },
+    { id: 'udhaar', label: 'Udhaar Diya' },
+    { id: 'jama', label: 'Payment Mila' },
+  ];
+
+  return (
+    <section className="view-pane" aria-label="All transactions">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Transactions</h1>
+          <p className="page-sub">Complete notebook of Udhaar given and Jama received</p>
+        </div>
+        <div className="seg-group" role="group" aria-label="Filter transactions">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              className="seg-btn"
+              type="button"
+              aria-pressed={String(filter === f.id)}
+              onClick={() => onFilterChange(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        {filtered.length > 0 ? (
+          <div className="table-wrap">
+            <table className="tx-table">
+              <thead>
+                <tr>
+                  <th scope="col">Customer</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Note</th>
+                  <th scope="col">Date &amp; Time</th>
+                  <th scope="col" className="col-right">
+                    Amount
+                  </th>
+                  <th scope="col" className="col-right">
+                    <span className="sr-only">Hisaab</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((tx) => (
+                  <tr key={tx.id}>
+                    <td data-label="Customer">{tx.customerName}</td>
+                    <td data-label="Type">
+                      <span className={`tx-badge tx-badge--${tx.type}`}>
+                        {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'}
+                      </span>
+                    </td>
+                    <td data-label="Note">{tx.note}</td>
+                    <td className="num" data-label="Date & Time">
+                      {tx.date}
+                    </td>
+                    <td
+                      className={`col-right num ${
+                        tx.type === 'udhaar' ? 'tx-amt--udhaar' : 'tx-amt--jama'
+                      }`}
+                      data-label="Amount"
+                    >
+                      {fmtINR(tx.amount)}
+                    </td>
+                    <td className="col-right">
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => onViewCustomerHisaab(tx.customerId)}
+                      >
+                        View Hisaab
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-box">
+            <p>No transactions match this filter.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function RemindersView({ customers, searchQuery, onOpenReminder }) {
+  const q = searchQuery.trim().toLowerCase();
+  const dueList = customers
+    .filter((c) => c.balance > 0)
+    .filter((c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q))
+    .sort((a, b) => b.balance - a.balance);
+
+  return (
+    <section className="view-pane" aria-label="Payment reminders">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Payment Reminders</h1>
+          <p className="page-sub">Customers with pending Lena Hai balances</p>
+        </div>
+      </div>
+
+      <div className="card">
+        {dueList.length > 0 ? (
+          <ul className="customer-list" role="list">
+            {dueList.map((cust) => (
+              <CustomerRow
+                key={cust.id}
+                customer={cust}
+                mode="reminder"
+                onAction={onOpenReminder}
+              />
+            ))}
+          </ul>
+        ) : (
+          <div className="empty-box">
+            <p>No pending balances right now. All accounts are settled.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function SettingsView({ shop, onSaveShop }) {
+  const [form, setForm] = useState(shop);
+  const [savedMsg, setSavedMsg] = useState('');
+
+  useEffect(() => {
+    setForm(shop);
+  }, [shop]);
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    if (!form.shopName.trim() || !form.ownerName.trim()) return;
+    onSaveShop({
+      shopName: form.shopName.trim(),
+      ownerName: form.ownerName.trim(),
+      city: form.city.trim(),
+      upi: form.upi.trim(),
+    });
+    setSavedMsg('Shop details updated for this session.');
+  }
+
+  return (
+    <section className="view-pane" aria-label="Shop settings">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Shop Settings</h1>
+          <p className="page-sub">Update your store details and WhatsApp reminder message</p>
+        </div>
+      </div>
+
+      <div className="card settings-card">
+        <form className="settings-form" onSubmit={handleSubmit} noValidate>
+          <div className="field-row">
+            <div className="field">
+              <label className="field-label" htmlFor="set-shop-name">
+                Shop name
+              </label>
+              <input
+                id="set-shop-name"
+                type="text"
+                value={form.shopName}
+                onChange={(e) => {
+                  setForm({ ...form, shopName: e.target.value });
+                  setSavedMsg('');
+                }}
+                required
+              />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="set-owner-name">
+                Shopkeeper name
+              </label>
+              <input
+                id="set-owner-name"
+                type="text"
+                value={form.ownerName}
+                onChange={(e) => {
+                  setForm({ ...form, ownerName: e.target.value });
+                  setSavedMsg('');
+                }}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="field-row">
+            <div className="field">
+              <label className="field-label" htmlFor="set-city">
+                Market / Area
+              </label>
+              <input
+                id="set-city"
+                type="text"
+                value={form.city}
+                onChange={(e) => {
+                  setForm({ ...form, city: e.target.value });
+                  setSavedMsg('');
+                }}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="set-upi">
+                UPI ID (for reminders)
+              </label>
+              <input
+                id="set-upi"
+                type="text"
+                value={form.upi}
+                onChange={(e) => {
+                  setForm({ ...form, upi: e.target.value });
+                  setSavedMsg('');
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="settings-foot">
+            <span className="settings-msg" role="status" aria-live="polite">
+              {savedMsg}
+            </span>
+            <button className="btn btn--primary" type="submit">
+              Save Shop Details
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
