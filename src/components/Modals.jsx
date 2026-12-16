@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './Icons';
-import { fmtINR } from '../data/initialKhata';
+import { buildReminderMessage } from '../utils/reminderBuilder';
 
 function useDialogSync(dialogRef, isOpen, onClose) {
   useEffect(() => {
@@ -46,7 +46,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
     }
   }, [isOpen]);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     const cleanName = name.trim();
     const cleanPhone = phone.trim();
@@ -56,13 +56,14 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
       else phoneRef.current?.focus();
       return;
     }
-    onCreateCustomer({
+    const saved = await onCreateCustomer({
       name: cleanName,
       phone: cleanPhone,
       opening: Math.max(0, Number(opening) || 0),
       openingType,
     });
-    onClose();
+    if (saved) onClose();
+    else setError('Could not save the customer. Please check the connection and try again.');
   }
 
   return (
@@ -203,7 +204,7 @@ export function EntryModal({
     }
   }, [isOpen, initialType, selectedCustomerId, customers]);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     const num = Number(amount);
     if (!(num > 0)) {
@@ -211,8 +212,9 @@ export function EntryModal({
       amountRef.current?.focus();
       return;
     }
-    onSaveEntry(customerId, entryType, num, note.trim());
-    onClose();
+    const saved = await onSaveEntry(customerId, entryType, num, note.trim());
+    if (saved) onClose();
+    else setError('Could not save this entry. Please try again.');
   }
 
   return (
@@ -327,21 +329,27 @@ export function EntryModal({
   );
 }
 
-export function ReminderModal({ customer, shop, onClose }) {
+export function ReminderModal({ customer, shop, memoryState, onClose }) {
   const dlgRef = useRef(null);
   const [message, setMessage] = useState('');
+  const [appliedPrefs, setAppliedPrefs] = useState([]);
   const [copyStatus, setCopyStatus] = useState('');
 
   useDialogSync(dlgRef, Boolean(customer), onClose);
 
   useEffect(() => {
     if (customer) {
-      setMessage(
-        `Namaste ${customer.name} ji, your khata balance of ${fmtINR(customer.balance)} is pending at ${shop.shopName}. You can pay via cash or UPI (${shop.upi}). Thank you!`
+      const built = buildReminderMessage(
+        customer,
+        shop,
+        memoryState?.memories,
+        memoryState?.briefing
       );
+      setMessage(built.message);
+      setAppliedPrefs(built.applied);
       setCopyStatus('');
     }
-  }, [customer, shop]);
+  }, [customer, shop, memoryState]);
 
   const cleanDigits = customer ? customer.phone.replace(/\D/g, '') : '';
   const waHref = customer ? `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}` : '#';
@@ -379,6 +387,12 @@ export function ReminderModal({ customer, shop, onClose }) {
             </span>
             <span className="num">{customer?.phone}</span>
           </div>
+
+          {appliedPrefs.length > 0 && (
+            <div className="wa-memory-tag" role="status">
+              Using remembered preference: {appliedPrefs[0]}
+            </div>
+          )}
 
           <div className="field">
             <label className="field-label" htmlFor="wa-message-text">

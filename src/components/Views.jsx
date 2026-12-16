@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowDownIcon, ArrowUpIcon, ChatIcon, UserPlusIcon } from './Icons';
 import { CustomerRow } from './CustomerRow';
 import { CustomerHisaab } from './CustomerHisaab';
+import { SmartMemoryCard } from './SmartMemoryCard';
 import { fmtINR } from '../data/initialKhata';
 
 export function OverviewView({
@@ -16,6 +17,11 @@ export function OverviewView({
   onOpenCustomerModal,
   onOpenEntryWithType,
   onNavigate,
+  memoryState,
+  memoryLoading,
+  onSaveMemory,
+  onAskMemory,
+  onDeleteMemory,
 }) {
   const lenaCusts = customers.filter((c) => c.balance > 0);
   const denaCusts = customers.filter((c) => c.balance < 0);
@@ -162,6 +168,14 @@ export function OverviewView({
               ))}
             </ul>
           </section>
+
+          <SmartMemoryCard
+            memoryState={memoryState}
+            loading={memoryLoading}
+            onSaveMemory={onSaveMemory}
+            onAskMemory={onAskMemory}
+            onDeleteMemory={onDeleteMemory}
+          />
         </div>
 
         <CustomerHisaab
@@ -387,16 +401,16 @@ export function SettingsView({ shop, onSaveShop }) {
     setForm(shop);
   }, [shop]);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     if (!form.shopName.trim() || !form.ownerName.trim()) return;
-    onSaveShop({
+    const saved = await onSaveShop({
       shopName: form.shopName.trim(),
       ownerName: form.ownerName.trim(),
       city: form.city.trim(),
       upi: form.upi.trim(),
     });
-    setSavedMsg('Shop details updated for this session.');
+    setSavedMsg(saved ? 'Shop details saved to MongoDB.' : 'Could not save shop details. Please try again.');
   }
 
   return (

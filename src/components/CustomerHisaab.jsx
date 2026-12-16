@@ -33,7 +33,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
       ? 'hisaab-bal-label--dena'
       : '';
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     const num = Number(amount);
     if (!(num > 0)) {
@@ -41,11 +41,13 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
       amountRef.current?.focus();
       return;
     }
-    onAddEntry(customer.id, inlineType, num, note.trim());
-    setInlineType(null);
-    setAmount('');
-    setNote('');
-    setError('');
+    const saved = await onAddEntry(customer.id, inlineType, num, note.trim());
+    if (saved) {
+      setInlineType(null);
+      setAmount('');
+      setNote('');
+      setError('');
+    } else setError('Could not save this entry. Please try again.');
   }
 
   return (

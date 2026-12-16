@@ -5,10 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "node server.js",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "geniffy": "^0.8.0",
+    "mongoose": "^8.9.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

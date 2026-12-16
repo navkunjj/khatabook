@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { INITIAL_CUSTOMERS, INITIAL_SHOP, fmtINR } from './data/initialKhata';
+import { INITIAL_CUSTOMERS, INITIAL_SHOP } from './data/initialKhata';
+import { khataApi, memoryApi } from './api';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import {
@@ -20,6 +21,17 @@ export default function App() {
   const [custFilter, setCustFilter] = useState('all');
   const [txFilter, setTxFilter] = useState('all');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [memoryLoading, setMemoryLoading] = useState(true);
+  const [memoryState, setMemoryState] = useState({
+    connected: false,
+    configured: false,
+    space: '',
+    briefing: '',
+    memories: [],
+    message: '',
+  });
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [entryModalState, setEntryModalState] = useState({ open: false, type: 'udhaar' });
@@ -65,6 +77,43 @@ export default function App() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [sidebarOpen]);
 
+  useEffect(() => {
+    let active = true;
+    khataApi
+      .getDashboard()
+      .then(({ shop: savedShop, customers: savedCustomers }) => {
+        if (!active) return;
+        setShop(savedShop);
+        setCustomers(savedCustomers);
+        setSelectedCustomerId(savedCustomers[0]?.id || '');
+      })
+      .catch((error) => active && setSyncMessage(error.message || 'Could not connect to MongoDB.'))
+      .finally(() => active && setIsLoading(false));
+
+    memoryApi
+      .getSession()
+      .then((session) => {
+        if (active) setMemoryState(session);
+      })
+      .catch((error) => {
+        if (active) {
+          setMemoryState((prev) => ({
+            ...prev,
+            connected: false,
+            message: error.message || 'Geniffy unavailable. Khatabook continues normally.',
+          }));
+        }
+      })
+      .finally(() => active && setMemoryLoading(false));
+
+    return () => { active = false; };
+  }, []);
+
+  function showSyncMessage(message) {
+    setSyncMessage(message);
+    window.setTimeout(() => setSyncMessage(''), 3500);
+  }
+
   function handleSelectView(view) {
     setActiveView(view);
     setSidebarOpen(false);
@@ -85,71 +134,71 @@ export default function App() {
     }
   }
 
-  function handleAddEntry(custId, type, amount, note) {
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-    const dateLabel = `16 Dec, ${timeStr}`;
-    const entryNote = note || (type === 'udhaar' ? 'Udhaar given' : 'Payment received');
-
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== custId) return c;
-        const nextBalance = type === 'udhaar' ? c.balance + amount : c.balance - amount;
-        return {
-          ...c,
-          balance: nextBalance,
-          lastTx: `16 Dec · ${type === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(amount)}`,
-          history: [
-            {
-              id: `t-${Date.now()}`,
-              date: dateLabel,
-              ts: Date.now(),
-              type,
-              amount,
-              note: entryNote,
-              isToday: true,
-            },
-            ...c.history,
-          ],
-        };
-      })
-    );
-    setSelectedCustomerId(custId);
+  async function handleAddEntry(custId, type, amount, note) {
+    try {
+      const { customer } = await khataApi.addEntry(custId, { type, amount, note });
+      setCustomers((prev) => prev.map((c) => (c.id === custId ? customer : c)));
+      setSelectedCustomerId(custId);
+      showSyncMessage('Entry saved to MongoDB');
+      return true;
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not save entry.');
+      return false;
+    }
   }
 
-  function handleCreateCustomer({ name, phone, opening, openingType }) {
-    const newId = `c-${Date.now()}`;
-    const signedBal = opening === 0 ? 0 : openingType === 'udhaar' ? opening : -opening;
-    const history =
-      opening > 0
-        ? [
-            {
-              id: `t-${Date.now()}`,
-              date: '16 Dec, Now',
-              ts: Date.now(),
-              type: openingType,
-              amount: opening,
-              note: 'Opening balance',
-              isToday: true,
-            },
-          ]
-        : [];
+  async function handleCreateCustomer(customerData) {
+    try {
+      const { customer } = await khataApi.createCustomer(customerData);
+      setCustomers((prev) => [customer, ...prev]);
+      setSelectedCustomerId(customer.id);
+      showSyncMessage('Customer saved to MongoDB');
+      return true;
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not save customer.');
+      return false;
+    }
+  }
 
-    setCustomers((prev) => [
-      {
-        id: newId,
-        name,
-        phone,
-        balance: signedBal,
-        lastTx:
-          opening > 0
-            ? `16 Dec · ${openingType === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(opening)}`
-            : 'Added today',
-        history,
-      },
-      ...prev,
-    ]);
-    setSelectedCustomerId(newId);
+  async function handleSaveShop(nextShop) {
+    try {
+      const { shop: savedShop } = await khataApi.updateShop(nextShop);
+      setShop(savedShop);
+      showSyncMessage('Shop details saved to MongoDB');
+      return true;
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not save shop details.');
+      return false;
+    }
+  }
+
+  async function handleSaveMemory(text, category) {
+    try {
+      const nextSession = await memoryApi.save(text, category);
+      setMemoryState(nextSession);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+  }
+
+  async function handleAskMemory(question) {
+    try {
+      const data = await memoryApi.assist(question);
+      return { ok: true, data };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+  }
+
+  async function handleDeleteMemory(id) {
+    try {
+      const nextSession = await memoryApi.remove(id);
+      setMemoryState(nextSession);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
   }
 
   return (
@@ -180,9 +229,12 @@ export default function App() {
             onOpenEntryModal={() => setEntryModalState({ open: true, type: 'udhaar' })}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            syncMessage={syncMessage}
           />
 
           <main className="main-content" id="main-content">
+            {isLoading && <div className="sync-banner" role="status">Loading your khata…</div>}
+            {!isLoading && syncMessage && <div className="sync-banner" role="status">{syncMessage}</div>}
             {activeView === 'overview' && (
               <OverviewView
                 customers={customers}
@@ -196,6 +248,11 @@ export default function App() {
                 onOpenCustomerModal={() => setCustomerModalOpen(true)}
                 onOpenEntryWithType={(type) => setEntryModalState({ open: true, type })}
                 onNavigate={handleSelectView}
+                memoryState={memoryState}
+                memoryLoading={memoryLoading}
+                onSaveMemory={handleSaveMemory}
+                onAskMemory={handleAskMemory}
+                onDeleteMemory={handleDeleteMemory}
               />
             )}
 
@@ -231,7 +288,7 @@ export default function App() {
             )}
 
             {activeView === 'settings' && (
-              <SettingsView shop={shop} onSaveShop={setShop} />
+              <SettingsView shop={shop} onSaveShop={handleSaveShop} />
             )}
           </main>
         </div>
@@ -255,6 +312,7 @@ export default function App() {
       <ReminderModal
         customer={reminderCustomer}
         shop={shop}
+        memoryState={memoryState}
         onClose={() => setReminderCustomer(null)}
       />
     </>

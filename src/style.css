@@ -593,6 +593,20 @@ svg {
   padding: var(--sp-5);
 }
 
+.sync-banner {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-3);
+  background: var(--muted-green);
+  border: 1px solid #cfe0d4;
+  border-radius: var(--radius-md);
+  color: var(--primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
 .view-pane {
   display: flex;
   flex-direction: column;
@@ -615,6 +629,11 @@ svg {
   padding: var(--sp-4);
   border-right: 1px solid var(--border);
   min-width: 0;
+  transition: background-color var(--dur) var(--ease);
+}
+
+@media (hover: hover) {
+  .summary-card:hover { background: #fbfdfb; }
 }
 
 .summary-card:last-child {
@@ -726,6 +745,7 @@ svg {
   border-radius: var(--radius-lg);
   padding: var(--sp-4);
   min-width: 0;
+  box-shadow: 0 1px 2px rgba(32, 41, 35, 0.025);
 }
 
 .card-head {
@@ -1586,5 +1606,198 @@ svg {
     content: attr(data-label);
     font-size: 0.75rem;
     color: var(--text-muted);
+  }
+}
+
+
+/* Smart Shopkeeper Memory (Geniffy) */
+.memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.memory-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.memory-status--ok {
+  background: var(--muted-green);
+  color: var(--primary);
+}
+
+.memory-status--off {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.memory-notice,
+.memory-briefing,
+.memory-answer {
+  padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  font-size: 0.8125rem;
+}
+
+.memory-briefing {
+  background: var(--muted-green);
+  border-color: #cfe0d4;
+}
+
+.memory-section-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: var(--sp-1);
+}
+
+.memory-briefing-text,
+.memory-answer-text {
+  margin: 0;
+  color: var(--text-main);
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.memory-form,
+.memory-ask-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.memory-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px auto;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.memory-ask-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.memory-helper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.memory-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.memory-feedback {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--primary);
+}
+
+.memory-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-source-pill {
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.memory-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.memory-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.memory-count {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.memory-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-block: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.memory-item-text {
+  font-size: 0.875rem;
+  color: var(--text-main);
+  line-height: 1.4;
+}
+
+.memory-kind-tag {
+  align-self: flex-start;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.memory-delete-btn {
+  color: var(--negative);
+  flex-shrink: 0;
+}
+
+.wa-memory-tag {
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--muted-green);
+  border: 1px solid #cfe0d4;
+  border-radius: var(--radius-md);
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .memory-form-row,
+  .memory-ask-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
