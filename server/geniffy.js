@@ -1,7 +1,7 @@
 import { Geniffy, GeniffyError } from 'geniffy';
 
 const DEFAULT_SPACE_ID = 'khatabook-demo-shop';
-const BRIEFING_CUE = 'shopkeeper preferences, WhatsApp reminder language and tone, and store business rules';
+const BRIEFING_CUE = 'shopkeeper preferences, Telegram reminder language and tone, and store business rules';
 const SHOPKEEPER_LABELS = { app: 'khatabook', scope: 'shopkeeper' };
 const REMINDER_LANGUAGES = new Set(['english', 'hinglish', 'hindi']);
 const REMINDER_TONES = new Set(['polite', 'friendly', 'formal']);
@@ -210,7 +210,7 @@ export async function syncShopReminderPreferences({ reminderLanguage, reminderTo
   const mem = getSpaceClient();
   if (!mem) return { synced: false, reason: 'Geniffy is not configured.' };
 
-  const text = `For WhatsApp payment reminders, use ${reminderLanguage}, a ${reminderTone} tone, and ${reminderLength} messages.`;
+  const text = `For Telegram payment reminders, use ${reminderLanguage}, a ${reminderTone} tone, and ${reminderLength} messages.`;
   try {
     const source = await mem.memories.add({
       text,

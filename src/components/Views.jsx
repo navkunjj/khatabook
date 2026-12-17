@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { ArrowDownIcon, ArrowUpIcon, ChatIcon, UserPlusIcon } from './Icons';
 import { CustomerRow } from './CustomerRow';
 import { CustomerHisaab } from './CustomerHisaab';
-import { SmartMemoryCard } from './SmartMemoryCard';
+import { DashboardSummary } from './DashboardSummary';
 import { fmtINR } from '../data/initialKhata';
 
 export function OverviewView({
   customers,
   allTransactions,
+  orders,
+  orderCounts,
   selectedCustomer,
   searchQuery,
   onClearSearch,
@@ -17,20 +19,8 @@ export function OverviewView({
   onOpenCustomerModal,
   onOpenEntryWithType,
   onNavigate,
-  memoryState,
-  memoryLoading,
-  onSaveMemory,
-  onAskMemory,
-  onDeleteMemory,
+  inventorySummary,
 }) {
-  const lenaCusts = customers.filter((c) => c.balance > 0);
-  const denaCusts = customers.filter((c) => c.balance < 0);
-  const lenaTotal = lenaCusts.reduce((s, c) => s + c.balance, 0);
-  const denaTotal = denaCusts.reduce((s, c) => s + Math.abs(c.balance), 0);
-
-  const todayTxs = allTransactions.filter((t) => t.isToday);
-  const todayTotal = todayTxs.reduce((s, t) => s + t.amount, 0);
-
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = customers.filter(
     (c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q)
@@ -40,36 +30,22 @@ export function OverviewView({
   );
 
   return (
-    <section className="view-pane" aria-label="Shop overview">
-      <div className="summary-grid">
-        <div className="summary-card">
-          <div className="summary-label">
-            Total Lena Hai <span className="summary-hint summary-hint--in">(You will get)</span>
-          </div>
-          <div className="summary-val num summary-val--in">{fmtINR(lenaTotal)}</div>
-          <div className="summary-sub">
-            From {lenaCusts.length} customer{lenaCusts.length === 1 ? '' : 's'}
-          </div>
-        </div>
+    <section className="view-pane shop-workspace" aria-label="Shop overview">
+      <DashboardSummary customers={customers} transactions={allTransactions} orders={orders}
+        counts={orderCounts} onNavigate={onNavigate} />
 
-        <div className="summary-card">
-          <div className="summary-label">
-            Total Dena Hai <span className="summary-hint summary-hint--out">(You will give)</span>
-          </div>
-          <div className="summary-val num summary-val--out">{fmtINR(denaTotal)}</div>
-          <div className="summary-sub">
-            To {denaCusts.length} account{denaCusts.length === 1 ? '' : 's'}
-          </div>
+      {(inventorySummary?.lowStockCount > 0 || inventorySummary?.outOfStockCount > 0) && (
+        <div className="inv-alert-banner" role="status">
+          <span>
+            Inventory alert: {inventorySummary.outOfStockCount} out-of-stock and{' '}
+            {inventorySummary.lowStockCount} low-stock product
+            {inventorySummary.lowStockCount === 1 ? '' : 's'}.
+          </span>
+          <button className="link-btn" type="button" onClick={() => onNavigate('inventory')}>
+            Manage Inventory
+          </button>
         </div>
-
-        <div className="summary-card">
-          <div className="summary-label">Today’s Transactions</div>
-          <div className="summary-val num">{fmtINR(todayTotal)}</div>
-          <div className="summary-sub">
-            {todayTxs.length} entr{todayTxs.length === 1 ? 'y' : 'ies'} recorded today
-          </div>
-        </div>
-      </div>
+      )}
 
       <div className="quick-bar" role="group" aria-label="Quick actions">
         <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
@@ -94,7 +70,7 @@ export function OverviewView({
         </button>
         <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
           <ChatIcon />
-          <span>Send Reminder</span>
+          <span>Telegram Reminder</span>
         </button>
       </div>
 
@@ -103,12 +79,12 @@ export function OverviewView({
           <section className="card" aria-labelledby="recent-cust-heading">
             <div className="card-head">
               <div>
-                <h1 className="card-title" id="recent-cust-heading">
+                <h2 className="card-title" id="recent-cust-heading">
                   Recent Customers
-                </h1>
+                </h2>
                 <p className="card-sub">Tap any customer to open their hisaab</p>
               </div>
-              <button className="link-btn" type="button" onClick={() => onNavigate('customers')}>
+              <button className="link-btn" type="button" onClick={() => onNavigate('customers', 'all')}>
                 View all
               </button>
             </div>
@@ -124,6 +100,13 @@ export function OverviewView({
                   />
                 ))}
               </ul>
+            ) : customers.length === 0 ? (
+              <div className="empty-box">
+                <p>No customers yet. Add your first customer to start tracking udhaar.</p>
+                <button className="btn btn--primary btn--sm" type="button" onClick={onOpenCustomerModal}>
+                  + Add Customer
+                </button>
+              </div>
             ) : (
               <div className="empty-box">
                 <p>No customer matched your search.</p>
@@ -147,35 +130,34 @@ export function OverviewView({
               </button>
             </div>
 
-            <ul className="tx-list" role="list">
-              {filteredTransactions.slice(0, 5).map((tx) => (
-                <li className="tx-row" key={tx.id}>
-                  <div className="tx-left">
-                    <div className="tx-cust">{tx.customerName}</div>
-                    <div className="tx-time num">
-                      {tx.date} · {tx.note}
+            {filteredTransactions.length > 0 ? (
+              <ul className="tx-list" role="list">
+                {filteredTransactions.slice(0, 5).map((tx) => (
+                  <li className="tx-row" key={tx.id}>
+                    <div className="tx-left">
+                      <div className="tx-cust">{tx.customerName}</div>
+                      <div className="tx-time num">
+                        {tx.date} · {tx.note}
+                      </div>
                     </div>
-                  </div>
-                  <div className="tx-right">
-                    <span className={`tx-badge tx-badge--${tx.type}`}>
-                      {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'}
-                    </span>
-                    <span className={`tx-amt num tx-amt--${tx.type}`}>
-                      {fmtINR(tx.amount)}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    <div className="tx-right">
+                      <span className={`tx-badge tx-badge--${tx.type}`}>
+                        {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'}
+                      </span>
+                      <span className={`tx-amt num tx-amt--${tx.type}`}>
+                        {fmtINR(tx.amount)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="empty-box">
+                <p>No transactions recorded yet.</p>
+              </div>
+            )}
           </section>
 
-          <SmartMemoryCard
-            memoryState={memoryState}
-            loading={memoryLoading}
-            onSaveMemory={onSaveMemory}
-            onAskMemory={onAskMemory}
-            onDeleteMemory={onDeleteMemory}
-          />
         </div>
 
         <CustomerHisaab
@@ -200,23 +182,35 @@ export function CustomersView({
     if (filter === 'lena' && c.balance <= 0) return false;
     if (filter === 'dena' && c.balance >= 0) return false;
     if (filter === 'settled' && c.balance !== 0) return false;
-    if (q && !`${c.name} ${c.phone}`.toLowerCase().includes(q)) return false;
+    if (filter === 'telegram' && !c.telegramChatId) return false;
+    if (
+      q &&
+      !`${c.name} ${c.phone} ${c.telegramUsername || ''} ${c.telegramChatId || ''}`
+        .toLowerCase()
+        .includes(q)
+    )
+      return false;
     return true;
   });
 
+  if (filter === 'lena' || filter === 'dena') filtered.sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
+  const heading = filter === 'lena' ? 'Lena Hai · Outstanding Udhaar' : filter === 'dena' ? 'Dena Hai · Shop Payables' : 'Customers';
+  const subtitle = filter === 'lena' ? 'Customers who still owe the shop.' : filter === 'dena'
+    ? 'Accounts the shop owes, including customer advances.' : 'All customers and suppliers in your khata.';
   const filters = [
     { id: 'all', label: 'All' },
     { id: 'lena', label: 'Lena Hai' },
     { id: 'dena', label: 'Dena Hai' },
     { id: 'settled', label: 'Settled' },
+    { id: 'telegram', label: 'Telegram' },
   ];
 
   return (
     <section className="view-pane" aria-label="All customers">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Customers</h1>
-          <p className="page-sub">All customers and suppliers in your khata</p>
+          <h1 className="page-title">{heading}</h1>
+          <p className="page-sub">{subtitle}</p>
         </div>
         <div className="seg-group" role="group" aria-label="Filter customers">
           {filters.map((f) => (
@@ -366,8 +360,8 @@ export function RemindersView({ customers, searchQuery, onOpenReminder }) {
     <section className="view-pane" aria-label="Payment reminders">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Payment Reminders</h1>
-          <p className="page-sub">Customers with pending Lena Hai balances</p>
+          <h1 className="page-title">Telegram Reminders</h1>
+          <p className="page-sub">Send payment reminders through your bot to linked customers.</p>
         </div>
       </div>
 
@@ -421,7 +415,7 @@ export function SettingsView({ shop, onSaveShop }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">Shop Settings</h1>
-          <p className="page-sub">Update your store details and WhatsApp reminder message</p>
+          <p className="page-sub">Update your store details and Telegram reminder message</p>
         </div>
       </div>
 

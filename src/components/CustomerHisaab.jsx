@@ -6,11 +6,13 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
   const [inlineType, setInlineType] = useState(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('unknown');
   const [error, setError] = useState('');
   const amountRef = useRef(null);
 
   useEffect(() => {
     setInlineType(null);
+    setPaymentMethod('unknown');
     setAmount('');
     setNote('');
     setError('');
@@ -22,7 +24,16 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
     }
   }, [inlineType]);
 
-  if (!customer) return null;
+  if (!customer) {
+    return (
+      <aside className="card hisaab-panel" id="hisaab-panel" aria-label="Customer hisaab">
+        <div className="hisaab-eyebrow">Customer Hisaab</div>
+        <div className="empty-box">
+          <p>No customer selected. Add a customer to record udhaar or payments.</p>
+        </div>
+      </aside>
+    );
+  }
 
   const balLabel =
     customer.balance > 0 ? 'Lena Hai' : customer.balance < 0 ? 'Dena Hai' : 'Settled';
@@ -41,7 +52,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
       amountRef.current?.focus();
       return;
     }
-    const saved = await onAddEntry(customer.id, inlineType, num, note.trim());
+    const saved = await onAddEntry(customer.id, inlineType, num, note.trim(), paymentMethod);
     if (saved) {
       setInlineType(null);
       setAmount('');
@@ -58,7 +69,11 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
           <h2 className="hisaab-name" id="hisaab-cust-name">
             {customer.name}
           </h2>
-          <div className="hisaab-phone num">{customer.phone}</div>
+          <div className="hisaab-phone num">
+            {customer.phone || 'No phone provided'}
+            {customer.telegramChatId ? ' · Telegram linked' : ''}
+            {customer.telegramUsername ? ` (@${customer.telegramUsername})` : ''}
+          </div>
         </div>
         <div className="hisaab-balance-box">
           <span className={`hisaab-bal-label ${balLabelClass}`}>{balLabel}</span>
@@ -82,6 +97,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
           type="button"
           onClick={() => {
             setError('');
+            setPaymentMethod('unknown');
             setInlineType('jama');
           }}
         >
@@ -117,8 +133,8 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
                 ref={amountRef}
                 id="inline-amount"
                 type="number"
-                min="1"
-                step="1"
+                min="0.01"
+                step="0.01"
                 placeholder="Amount (₹)"
                 value={amount}
                 onChange={(e) => {
@@ -141,6 +157,12 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
               />
             </div>
           </div>
+          {inlineType === 'jama' && <div className="field">
+            <label className="field-label" htmlFor="inline-payment-method">Payment method</label>
+            <select id="inline-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+              <option value="unknown">Not recorded</option><option value="cash">Cash</option><option value="upi">UPI</option>
+            </select>
+          </div>}
           <div className="inline-entry-foot">
             <span className="form-error" role="alert">
               {error}
@@ -155,11 +177,11 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
       <button
         className="whatsapp-btn"
         type="button"
-        disabled={customer.balance <= 0}
+        disabled={customer.balance <= 0 || !customer.telegramChatId}
         onClick={() => onOpenReminder(customer)}
       >
         <ChatIcon size={16} />
-        <span>Send WhatsApp Reminder</span>
+        <span>{customer.telegramChatId ? 'Preview Telegram Reminder' : 'Telegram not linked'}</span>
       </button>
 
       <div className="hisaab-history-head">
@@ -188,6 +210,42 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
           </li>
         ))}
       </ul>
+
+      {Array.isArray(customer.orderHistory) && customer.orderHistory.length > 0 && (
+        <>
+          <div className="hisaab-history-head">
+            <span>Telegram Order History</span>
+            <span className="num">
+              {customer.orderCount || customer.orderHistory.length} order
+              {(customer.orderCount || customer.orderHistory.length) === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <ul className="hisaab-history" role="list">
+            {customer.orderHistory.map((ord) => (
+              <li className="hisaab-item" key={ord.orderId}>
+                <div className="hisaab-item-meta">
+                  <div className="hisaab-item-type num">
+                    {ord.orderId} · {ord.itemCount} item{ord.itemCount === 1 ? '' : 's'}
+                  </div>
+                  <div className="hisaab-item-date num">
+                    Status: {ord.status}
+                    {ord.orderedAt
+                      ? ` · ${new Intl.DateTimeFormat('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                        }).format(new Date(ord.orderedAt))}`
+                      : ''}
+                  </div>
+                </div>
+                <span className="hisaab-item-amt num">
+                  {ord.totalAmount > 0 ? fmtINR(ord.totalAmount) : '—'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </aside>
   );
 }

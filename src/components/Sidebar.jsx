@@ -2,6 +2,7 @@ import {
   BellIcon,
   BookIcon,
   HomeIcon,
+  InventoryIcon,
   OrdersIcon,
   SettingsIcon,
   TransferIcon,
@@ -15,6 +16,7 @@ export function Sidebar({
   onSelectView,
   customerCount,
   pendingOrderCount,
+  lowStockAlertCount,
   reminderCount,
   open,
   onClose,
@@ -24,13 +26,20 @@ export function Sidebar({
     { id: 'customers', label: 'Customers', icon: <UsersIcon />, count: customerCount },
     { id: 'transactions', label: 'Transactions', icon: <TransferIcon /> },
     {
+      id: 'inventory',
+      label: 'Inventory & Products',
+      icon: <InventoryIcon />,
+      count: lowStockAlertCount > 0 ? lowStockAlertCount : undefined,
+      alert: lowStockAlertCount > 0,
+    },
+    {
       id: 'orders',
       label: 'Order Requests',
       icon: <OrdersIcon />,
       count: pendingOrderCount,
       alert: pendingOrderCount > 0,
     },
-    { id: 'reminders', label: 'Reminders', icon: <BellIcon />, count: reminderCount, alert: true },
+    { id: 'reminders', label: 'Telegram Reminders', icon: <BellIcon />, count: reminderCount, alert: true },
     { id: 'settings', label: 'Settings', icon: <SettingsIcon /> },
   ];
 

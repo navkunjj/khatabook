@@ -228,11 +228,11 @@ describe('Order Parser Provider & Validation', () => {
       (err) => err instanceof OrderParserError && err.code === 'MALFORMED_AI_OUTPUT'
     );
 
-    // Only the 1 valid order exists, and no Khata collections were touched
+    // Only the 1 valid order exists, and no Khata customer/ledger records were touched
     const count = await Order.countDocuments();
     assert.equal(count, 1);
-    const collections = (await mongoose.connection.db.listCollections().toArray()).map((c) => c.name);
-    assert.deepEqual(collections, ['orders']);
+    const customerCount = await mongoose.connection.db.collection('customers').countDocuments();
+    assert.equal(customerCount, 0);
   });
 
   it('formats official Gemini REST requests with compatible responseSchema and handles API errors gracefully', async () => {

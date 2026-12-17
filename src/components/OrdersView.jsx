@@ -1,19 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './Icons';
 
+const OPEN_ORDER_STATUSES = ['awaiting_confirmation', 'pending', 'accepted'];
 const STATUS_TABS = [
+  { id: 'open', label: 'Open Orders' },
+  { id: 'awaiting_confirmation', label: 'Awaiting Confirmation' },
   { id: 'pending', label: 'Pending Orders' },
   { id: 'accepted', label: 'Accepted Orders' },
   { id: 'rejected', label: 'Rejected Orders' },
   { id: 'completed', label: 'Completed Orders' },
+  { id: 'cancelled', label: 'Cancelled' },
 ];
 
 const STATUS_LABELS = {
+  open: 'Open',
+  awaiting_confirmation: 'Awaiting Confirmation',
   pending: 'Pending',
   accepted: 'Accepted',
   rejected: 'Rejected',
   completed: 'Completed',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
 };
+
+const CONFIRMATION_LABELS = {
+  not_required: 'Direct Entry',
+  pending: 'Pending Customer',
+  confirmed: 'Customer Confirmed',
+  cancelled: 'Cancelled by Customer',
+  expired: 'Expired',
+  reconfirmation_required: 'Reconfirmation Sent',
+};
+
+function fmtPrice(val) {
+  return `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(val) || 0)}`;
+}
 
 function formatOrderTime(value) {
   if (!value) return '—';
@@ -67,19 +88,43 @@ function useDialogSync(dialogRef, isOpen, onClose) {
 function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
   const dlgRef = useRef(null);
   const [actionNote, setActionNote] = useState('');
+  const [paymentMode, setPaymentMode] = useState('');
+  const [partialAmount, setPartialAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('unknown');
+  const [paymentError, setPaymentError] = useState('');
 
   useDialogSync(dlgRef, Boolean(order), onClose);
 
   useEffect(() => {
-    if (order) setActionNote('');
-  }, [order?.orderId]);
+    setActionNote('');
+    setPaymentError('');
+    const settled = order?.settlement;
+    setPaymentMode(settled ? (settled.paidPaise === 0 ? 'udhaar' : settled.paidPaise === settled.totalPaise ? 'paid' : 'partial') : '');
+    setPartialAmount(settled?.paidPaise > 0 ? String(settled.paidPaise / 100) : '');
+    setPaymentMethod(settled?.paymentMethod || 'unknown');
+  }, [order?.orderId, order?.settlement?.revision]);
 
   const tgIdentity = formatTelegramIdentity(order?.telegram);
   const isBusy = Boolean(order && busyId === order.orderId);
+  const orderTotal = order?.settlement ? order.settlement.totalPaise / 100 : Number(order?.quotation?.totalAmount || 0);
+  const canPost = Boolean(order?.customerId && orderTotal > 0);
+  const syncPending = order?.settlement?.synced === false;
+  const paidNow = paymentMode === 'paid' ? orderTotal : paymentMode === 'partial' ? Number(partialAmount) || 0 : 0;
 
   async function runAction(action) {
     if (!order) return;
-    const ok = await onTransition(order.orderId, action, actionNote.trim());
+    let details = {};
+    if (action === 'payment' && syncPending) {
+      details = { retry: true };
+    } else if (['complete', 'payment'].includes(action) && canPost) {
+      if (!paymentMode) return setPaymentError('Select how the order was paid.');
+      if (paymentMode === 'partial' && (!/^\d+(?:\.\d{1,2})?$/.test(partialAmount) || Number(partialAmount) <= 0 || Number(partialAmount) >= orderTotal)) {
+        return setPaymentError('Enter an amount between zero and the order total.');
+      }
+      details = { payment: { mode: paymentMode, amount: partialAmount, method: paymentMode === 'udhaar' ? 'unknown' : paymentMethod }, revision: order.settlement?.revision || 0 };
+    }
+    setPaymentError('');
+    const ok = await onTransition(order.orderId, action, actionNote.trim(), details);
     if (ok) setActionNote('');
   }
 
@@ -140,15 +185,45 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
             )}
 
             <div className="order-section">
-              <div className="order-section-title">Ordered Products &amp; Quantity</div>
+              <div className="order-section-title">
+                Ordered Products &amp; Price Snapshot
+                {order.quotation?.totalAmount > 0
+                  ? ` · Total Quotation: ${fmtPrice(order.quotation.totalAmount)}`
+                  : ''}
+              </div>
               <ul className="order-items-box" role="list">
-                {order.items.map((item, idx) => (
+                {(order.quotation?.priceSnapshot?.length
+                  ? order.quotation.priceSnapshot
+                  : order.items
+                ).map((item, idx) => (
                   <li key={`${item.name}-${idx}`} className="order-item-row">
-                    <span>{item.name}</span>
-                    <span className="order-item-qty num">{formatItemQuantity(item)}</span>
+                    <div>
+                      <span>{item.name}</span>
+                      {typeof item.unitPrice === 'number' && (
+                        <span className="order-cust-meta num">
+                          {' '}
+                          @ {fmtPrice(item.unitPrice)}/{item.unit || 'unit'}
+                        </span>
+                      )}
+                    </div>
+                    <span className="order-item-qty num">
+                      {formatItemQuantity(item)}
+                      {typeof item.subtotal === 'number' ? ` · ${fmtPrice(item.subtotal)}` : ''}
+                    </span>
                   </li>
                 ))}
               </ul>
+            </div>
+
+            <div className="order-tg-meta">
+              Customer confirmation:{' '}
+              <strong>
+                {CONFIRMATION_LABELS[order.customerConfirmationStatus] ||
+                  order.customerConfirmationStatus ||
+                  'Confirmed'}
+              </strong>
+              {order.stockReservation?.reserved ? ' · Stock reserved' : ''}
+              {order.stockReservation?.deducted ? ' · Stock deducted' : ''}
             </div>
 
             <div className="order-section">
@@ -178,7 +253,48 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
               </ul>
             </div>
 
-            {(order.status === 'pending' || order.status === 'accepted') && (
+            {canPost && ['accepted', 'completed'].includes(order.status) && (
+              <div className="order-section">
+                <div className="order-section-title">Payment and customer khata</div>
+                {syncPending ? <p role="alert">Payment was saved, but the khata update is pending. Retry below.</p> : (
+                  <>
+                    <div className="field-row">
+                      <div className="field">
+                        <label className="field-label" htmlFor="order-payment-mode">Payment status</label>
+                        <select id="order-payment-mode" value={paymentMode} disabled={isBusy}
+                          onChange={(e) => { setPaymentMode(e.target.value); setPaymentError(''); }}>
+                          <option value="">Choose payment status</option>
+                          <option value="paid">Paid in full</option>
+                          <option value="partial">Partially paid</option>
+                          <option value="udhaar">Udhaar (unpaid)</option>
+                        </select>
+                      </div>
+                      {['paid', 'partial'].includes(paymentMode) && (
+                        <div className="field">
+                          <label className="field-label" htmlFor="order-payment-method">Payment received by</label>
+                          <select id="order-payment-method" value={paymentMethod} disabled={isBusy}
+                            onChange={(e) => setPaymentMethod(e.target.value)}>
+                            <option value="unknown">Not recorded</option>
+                            <option value="cash">Cash</option>
+                            <option value="upi">UPI / digital</option>
+                          </select>
+                        </div>
+                      )}
+                      {paymentMode === 'partial' && (
+                        <div className="field">
+                          <label className="field-label" htmlFor="order-partial-paid">Amount already received</label>
+                          <input id="order-partial-paid" type="number" min="0.01" step="0.01" value={partialAmount}
+                            disabled={isBusy} onChange={(e) => { setPartialAmount(e.target.value); setPaymentError(''); }} />
+                        </div>
+                      )}
+                    </div>
+                    {paymentMode && <p>Order total: {fmtPrice(orderTotal)} · Remaining from this order: {fmtPrice(Math.max(0, orderTotal - paidNow))}</p>}
+                  </>
+                )}
+                {paymentError && <p className="form-error" role="alert">{paymentError}</p>}
+              </div>
+            )}
+            {(order.status === 'pending' || order.status === 'accepted' || (order.status === 'completed' && canPost && !syncPending)) && (
               <div className="field">
                 <label className="field-label" htmlFor="order-action-note">
                   Status note (optional)
@@ -221,13 +337,29 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
               </>
             )}
             {order.status === 'accepted' && (
-              <button
-                className="btn btn--primary btn--sm"
-                type="button"
-                disabled={isBusy}
-                onClick={() => runAction('complete')}
-              >
-                Mark as Completed
+              <>
+                <button
+                  className="btn btn--secondary btn--sm order-reject-btn"
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => runAction('cancel')}
+                >
+                  Cancel &amp; Restore Stock
+                </button>
+                <button
+                  className="btn btn--primary btn--sm"
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => runAction('complete')}
+                >
+                  Mark as Completed
+                </button>
+              </>
+            )}
+            {order.status === 'completed' && canPost && (
+              <button className="btn btn--primary btn--sm" type="button" disabled={isBusy}
+                onClick={() => runAction('payment')}>
+                {syncPending ? 'Retry Khata Sync' : 'Save Payment Correction'}
               </button>
             )}
             <button className="btn btn--secondary btn--sm" type="button" onClick={onClose}>
@@ -458,7 +590,7 @@ export function OrdersView({
 
   const q = searchQuery.trim().toLowerCase();
   const filtered = orders.filter((order) => {
-    if (order.status !== filter) return false;
+    if (filter === 'open' ? !OPEN_ORDER_STATUSES.includes(order.status) : order.status !== filter) return false;
     if (!q) return true;
     const productsText = (order.items || [])
       .map((item) => `${item.name} ${item.quantity} ${item.unit || ''}`)
@@ -497,7 +629,7 @@ export function OrdersView({
         <div>
           <h1 className="page-title">Order Requests</h1>
           <p className="page-sub">
-            Customer order requests (separate from Digital Khata Udhaar/Jama entries)
+            Accept orders, record payment at completion, and update the customer khata automatically.
           </p>
         </div>
         <div className="orders-head-actions">
@@ -520,7 +652,9 @@ export function OrdersView({
               aria-pressed={String(filter === tab.id)}
               onClick={() => onFilterChange(tab.id)}
             >
-              {tab.label} ({counts?.[tab.id] ?? 0})
+              {tab.label} ({counts?.[tab.id] ?? (tab.id === 'open'
+                ? OPEN_ORDER_STATUSES.reduce((total, status) => total + (counts?.[status] || 0), 0)
+                : 0)})
             </button>
           ))}
         </div>
@@ -538,7 +672,8 @@ export function OrdersView({
                 <tr>
                   <th scope="col">Order ID</th>
                   <th scope="col">Customer</th>
-                  <th scope="col">Ordered Products &amp; Qty</th>
+                  <th scope="col">Products &amp; Price Snapshot</th>
+                  <th scope="col">Total</th>
                   <th scope="col">Notes</th>
                   <th scope="col">Requested</th>
                   <th scope="col">Status</th>
@@ -551,6 +686,10 @@ export function OrdersView({
                 {filtered.map((order) => {
                   const tgIdentity = formatTelegramIdentity(order.telegram);
                   const isBusy = busyId === order.orderId;
+                  const quotedItems = order.quotation?.priceSnapshot?.length
+                    ? order.quotation.priceSnapshot
+                    : order.items;
+                  const hasQuote = (order.quotation?.totalAmount || 0) > 0;
                   return (
                     <tr key={order.orderId}>
                       <td data-label="Order ID" className="num">
@@ -572,15 +711,29 @@ export function OrdersView({
                       </td>
                       <td data-label="Products & Qty">
                         <ul className="order-items-inline" role="list">
-                          {order.items.map((item, idx) => (
+                          {quotedItems.map((item, idx) => (
                             <li key={`${item.name}-${idx}`}>
                               <span>{item.name}</span>{' '}
                               <span className="order-qty-pill num">
                                 × {formatItemQuantity(item)}
                               </span>
+                              {typeof item.unitPrice === 'number' && (
+                                <span className="order-cust-meta num">
+                                  {' '}
+                                  ({fmtPrice(item.unitPrice)}/{item.unit || 'unit'} ={' '}
+                                  {fmtPrice(item.subtotal)})
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>
+                      </td>
+                      <td data-label="Total" className="num">
+                        {hasQuote ? (
+                          <strong>{fmtPrice(order.quotation.totalAmount)}</strong>
+                        ) : (
+                          <span className="order-muted">—</span>
+                        )}
                       </td>
                       <td data-label="Notes" className="order-notes-cell">
                         {order.notes || <span className="order-muted">—</span>}
@@ -589,9 +742,18 @@ export function OrdersView({
                         {formatOrderTime(order.requestedAt)}
                       </td>
                       <td data-label="Status">
-                        <span className={`order-status order-status--${order.status}`}>
-                          {STATUS_LABELS[order.status] || order.status}
-                        </span>
+                        <div className="order-status-col">
+                          <span className={`order-status order-status--${order.status}`}>
+                            {STATUS_LABELS[order.status] || order.status}
+                          </span>
+                          {order.customerConfirmationStatus &&
+                            order.customerConfirmationStatus !== 'not_required' && (
+                              <span className="order-cust-meta">
+                                {CONFIRMATION_LABELS[order.customerConfirmationStatus] ||
+                                  order.customerConfirmationStatus}
+                              </span>
+                            )}
+                        </div>
                       </td>
                       <td className="col-right">
                         <div className="order-actions">
@@ -616,14 +778,24 @@ export function OrdersView({
                             </>
                           )}
                           {order.status === 'accepted' && (
-                            <button
-                              className="btn btn--primary btn--sm"
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => onTransitionOrder(order.orderId, 'complete')}
-                            >
-                              Mark as Completed
-                            </button>
+                            <>
+                              <button
+                                className="btn btn--primary btn--sm"
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleOpenDetails(order)}
+                              >
+                                Mark as Completed
+                              </button>
+                              <button
+                                className="btn btn--secondary btn--sm order-reject-btn"
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onTransitionOrder(order.orderId, 'cancel')}
+                              >
+                                Cancel
+                              </button>
+                            </>
                           )}
                           <button
                             className="link-btn"

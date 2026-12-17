@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { INITIAL_CUSTOMERS, INITIAL_SHOP } from './data/initialKhata';
-import { khataApi, memoryApi, ordersApi } from './api';
+import { INITIAL_SHOP } from './data/initialKhata';
+import { OPEN_ORDER_STATUSES } from './utils/dashboardTotals';
+import { khataApi, ordersApi, productsApi } from './api';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import {
@@ -10,14 +11,15 @@ import {
   SettingsView,
   TransactionsView,
 } from './components/Views';
+import { InventoryView } from './components/InventoryView';
 import { OrdersView } from './components/OrdersView';
 import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
 
 export default function App() {
   const [shop, setShop] = useState(INITIAL_SHOP);
-  const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
+  const [customers, setCustomers] = useState([]);
   const [activeView, setActiveView] = useState('overview');
-  const [selectedCustomerId, setSelectedCustomerId] = useState('c1');
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [custFilter, setCustFilter] = useState('all');
   const [txFilter, setTxFilter] = useState('all');
@@ -25,26 +27,32 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [orderCounts, setOrderCounts] = useState({
     all: 0,
+    awaiting_confirmation: 0,
     pending: 0,
     accepted: 0,
     rejected: 0,
     completed: 0,
+    cancelled: 0,
   });
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [busyOrderId, setBusyOrderId] = useState('');
+  const [products, setProducts] = useState([]);
+  const [inventorySummary, setInventorySummary] = useState({
+    totalProducts: 0,
+    totalActiveProducts: 0,
+    totalStock: 0,
+    totalReservedStock: 0,
+    totalAvailableStock: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+    recentlyUpdatedProducts: [],
+  });
+  const [productCategories, setProductCategories] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [busyProductId, setBusyProductId] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [syncMessage, setSyncMessage] = useState('');
-  const [memoryLoading, setMemoryLoading] = useState(true);
-  const [memoryState, setMemoryState] = useState({
-    connected: false,
-    configured: false,
-    space: '',
-    briefing: '',
-    memories: [],
-    message: '',
-  });
-  const [reminderMemoryState, setReminderMemoryState] = useState(null);
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [entryModalState, setEntryModalState] = useState({ open: false, type: 'udhaar' });
@@ -103,22 +111,6 @@ export default function App() {
       .catch((error) => active && setSyncMessage(error.message || 'Could not connect to MongoDB.'))
       .finally(() => active && setIsLoading(false));
 
-    memoryApi
-      .getSession()
-      .then((session) => {
-        if (active) setMemoryState(session);
-      })
-      .catch((error) => {
-        if (active) {
-          setMemoryState((prev) => ({
-            ...prev,
-            connected: false,
-            message: error.message || 'Geniffy unavailable. Khatabook continues normally.',
-          }));
-        }
-      })
-      .finally(() => active && setMemoryLoading(false));
-
     ordersApi
       .list({ status: 'all' })
       .then(({ orders: savedOrders, counts }) => {
@@ -128,6 +120,17 @@ export default function App() {
       })
       .catch(() => {})
       .finally(() => active && setOrdersLoading(false));
+
+    productsApi
+      .list({ status: 'all' })
+      .then(({ products: savedProducts, summary, categories }) => {
+        if (!active) return;
+        setProducts(savedProducts || []);
+        if (summary) setInventorySummary(summary);
+        if (categories) setProductCategories(categories);
+      })
+      .catch(() => {})
+      .finally(() => active && setProductsLoading(false));
 
     return () => { active = false; };
   }, []);
@@ -142,6 +145,20 @@ export default function App() {
           if (counts) setOrderCounts(counts);
         })
         .catch(() => {});
+      productsApi
+        .list({ status: 'all' })
+        .then(({ products: savedProducts, summary, categories }) => {
+          setProducts(savedProducts || []);
+          if (summary) setInventorySummary(summary);
+          if (categories) setProductCategories(categories);
+        })
+        .catch(() => {});
+      khataApi
+        .getDashboard()
+        .then(({ customers: savedCustomers }) => {
+          if (Array.isArray(savedCustomers)) setCustomers(savedCustomers);
+        })
+        .catch(() => {});
     }, 10000);
     return () => window.clearInterval(timer);
   }, []);
@@ -151,7 +168,10 @@ export default function App() {
     window.setTimeout(() => setSyncMessage(''), 3500);
   }
 
-  function handleSelectView(view) {
+  function handleSelectView(view, filter) {
+    if (view === 'customers' && filter) setCustFilter(filter);
+    if (view === 'orders' && filter) setOrderFilter(filter);
+    if (filter) setSearchQuery('');
     setActiveView(view);
     setSidebarOpen(false);
   }
@@ -173,16 +193,11 @@ export default function App() {
 
   function handleOpenReminder(customer) {
     setReminderCustomer(customer);
-    // Memory context is fetched without customer, balance, transaction, or UPI data.
-    memoryApi
-      .getContext('reminder')
-      .then((context) => setReminderMemoryState(context))
-      .catch(() => setReminderMemoryState(null));
   }
 
-  async function handleAddEntry(custId, type, amount, note) {
+  async function handleAddEntry(custId, type, amount, note, paymentMethod) {
     try {
-      const { customer } = await khataApi.addEntry(custId, { type, amount, note });
+      const { customer } = await khataApi.addEntry(custId, { type, amount, note, paymentMethod });
       setCustomers((prev) => prev.map((c) => (c.id === custId ? customer : c)));
       setSelectedCustomerId(custId);
       showSyncMessage('Entry saved to MongoDB');
@@ -218,35 +233,6 @@ export default function App() {
     }
   }
 
-  async function handleSaveMemory(text, category) {
-    try {
-      const nextSession = await memoryApi.save(text, category);
-      setMemoryState(nextSession);
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, message: error.message };
-    }
-  }
-
-  async function handleAskMemory(question) {
-    try {
-      const data = await memoryApi.assist(question);
-      return { ok: true, data };
-    } catch (error) {
-      return { ok: false, message: error.message };
-    }
-  }
-
-  async function handleDeleteMemory(id) {
-    try {
-      const nextSession = await memoryApi.remove(id);
-      setMemoryState(nextSession);
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, message: error.message };
-    }
-  }
-
   async function refreshOrders() {
     setOrdersLoading(true);
     try {
@@ -277,28 +263,117 @@ export default function App() {
     }
   }
 
-  async function handleTransitionOrder(orderId, action, note = '') {
+  async function refreshProducts() {
+    setProductsLoading(true);
+    try {
+      const { products: savedProducts, summary, categories } = await productsApi.list({ status: 'all' });
+      setProducts(savedProducts || []);
+      if (summary) setInventorySummary(summary);
+      if (categories) setProductCategories(categories);
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not refresh inventory.');
+    } finally {
+      setProductsLoading(false);
+    }
+  }
+
+  async function handleSaveProduct(productData, productId) {
+    try {
+      if (productId) {
+        await productsApi.update(productId, productData);
+        showSyncMessage('Product updated');
+      } else {
+        await productsApi.create(productData);
+        showSyncMessage('Product added to inventory');
+      }
+      await refreshProducts();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error.message || 'Could not save product.' };
+    }
+  }
+
+  async function handleAdjustStock(productId, delta) {
+    setBusyProductId(productId);
+    try {
+      await productsApi.adjustStock(productId, { delta });
+      await refreshProducts();
+      showSyncMessage('Stock updated');
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not adjust stock.');
+    } finally {
+      setBusyProductId('');
+    }
+  }
+
+  async function handleToggleProduct(productId, active) {
+    setBusyProductId(productId);
+    try {
+      await productsApi.toggle(productId, active);
+      await refreshProducts();
+      showSyncMessage(active ? 'Product enabled' : 'Product marked unavailable');
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not update product status.');
+    } finally {
+      setBusyProductId('');
+    }
+  }
+
+  async function handleDeleteProduct(productId) {
+    setBusyProductId(productId);
+    try {
+      await productsApi.remove(productId);
+      await refreshProducts();
+      showSyncMessage('Product deleted');
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not delete product.');
+    } finally {
+      setBusyProductId('');
+    }
+  }
+
+  async function handleTransitionOrder(orderId, action, note = '', settlement = {}) {
     setBusyOrderId(orderId);
     try {
       let result;
       if (action === 'accept') result = await ordersApi.accept(orderId, note);
       else if (action === 'reject') result = await ordersApi.reject(orderId, note);
-      else if (action === 'complete') result = await ordersApi.complete(orderId, note);
+      else if (action === 'complete') result = await ordersApi.complete(orderId, { note, ...settlement });
+      else if (action === 'payment') result = await ordersApi.updatePayment(orderId, { note, ...settlement });
+      else if (action === 'cancel') result = await ordersApi.cancel(orderId, note);
       else throw new Error('Invalid order action.');
 
       const updated = result.order;
-      setOrders((prev) => {
-        const next = prev.map((o) => (o.orderId === orderId ? updated : o));
-        const nextCounts = { all: next.length, pending: 0, accepted: 0, rejected: 0, completed: 0 };
-        next.forEach((o) => {
-          if (o.status in nextCounts) nextCounts[o.status] += 1;
-        });
-        setOrderCounts(nextCounts);
-        return next;
-      });
-      showSyncMessage(`Order ${orderId} marked as ${updated.status}`);
+      setOrders((prev) => prev.map((order) => order.orderId === orderId ? updated : order));
+      void ordersApi.list({ status: 'all' }).then(({ orders: next, counts }) => {
+        setOrders(next || []);
+        if (counts) setOrderCounts(counts);
+      }).catch(() => {});
+      void refreshProducts();
+      if (updated.settlement?.synced && ['complete', 'payment'].includes(action)) {
+        try {
+          const { customers: freshCustomers } = await khataApi.getDashboard();
+          setCustomers(freshCustomers);
+          showSyncMessage('Order and customer khata updated.');
+        } catch {
+          showSyncMessage('Payment saved to khata. Reload to see the updated balance.');
+        }
+      } else {
+        showSyncMessage(`Order ${orderId} marked as ${updated.status}`);
+      }
       return true;
     } catch (error) {
+      if (error.code === 'KHATA_SYNC_PENDING') {
+        if (error.order) {
+          setOrders((prev) => prev.map((order) => order.orderId === orderId ? error.order : order));
+          setOrderFilter('completed');
+        }
+        void refreshOrders();
+      }
+      if (error.code === 'RECONFIRMATION_REQUIRED') {
+        void refreshOrders();
+        void refreshProducts();
+      }
       showSyncMessage(error.message || 'Could not update order status.');
       return false;
     } finally {
@@ -328,7 +403,10 @@ export default function App() {
           activeView={activeView}
           onSelectView={handleSelectView}
           customerCount={customers.length}
-          pendingOrderCount={orderCounts.pending}
+          pendingOrderCount={OPEN_ORDER_STATUSES.reduce((n, status) => n + (orderCounts[status] || 0), 0)}
+          lowStockAlertCount={
+            (inventorySummary.lowStockCount || 0) + (inventorySummary.outOfStockCount || 0)
+          }
           reminderCount={reminderCount}
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -355,6 +433,8 @@ export default function App() {
               <OverviewView
                 customers={customers}
                 allTransactions={allTransactions}
+                orders={orders}
+                orderCounts={orderCounts}
                 selectedCustomer={selectedCustomer}
                 searchQuery={searchQuery}
                 onClearSearch={() => setSearchQuery('')}
@@ -364,11 +444,7 @@ export default function App() {
                 onOpenCustomerModal={() => setCustomerModalOpen(true)}
                 onOpenEntryWithType={(type) => setEntryModalState({ open: true, type })}
                 onNavigate={handleSelectView}
-                memoryState={memoryState}
-                memoryLoading={memoryLoading}
-                onSaveMemory={handleSaveMemory}
-                onAskMemory={handleAskMemory}
-                onDeleteMemory={handleDeleteMemory}
+                inventorySummary={inventorySummary}
               />
             )}
 
@@ -392,6 +468,22 @@ export default function App() {
                   setSelectedCustomerId(custId);
                   setActiveView('overview');
                 }}
+              />
+            )}
+
+            {activeView === 'inventory' && (
+              <InventoryView
+                products={products}
+                summary={inventorySummary}
+                categories={productCategories}
+                searchQuery={searchQuery}
+                loading={productsLoading}
+                busyId={busyProductId}
+                onRefresh={refreshProducts}
+                onSaveProduct={handleSaveProduct}
+                onAdjustStock={handleAdjustStock}
+                onToggleProduct={handleToggleProduct}
+                onDeleteProduct={handleDeleteProduct}
               />
             )}
 
@@ -444,11 +536,8 @@ export default function App() {
       <ReminderModal
         customer={reminderCustomer}
         shop={shop}
-        memoryState={reminderMemoryState || memoryState}
-        onClose={() => {
-          setReminderCustomer(null);
-          setReminderMemoryState(null);
-        }}
+        onSend={(customerId, message) => khataApi.sendTelegramReminder(customerId, message)}
+        onClose={() => setReminderCustomer(null)}
       />
     </>
   );

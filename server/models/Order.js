@@ -1,19 +1,71 @@
 import mongoose from 'mongoose';
 
-export const ORDER_STATUSES = ['pending', 'accepted', 'rejected', 'completed'];
+export const ORDER_STATUSES = [
+  'awaiting_confirmation',
+  'pending',
+  'accepted',
+  'rejected',
+  'completed',
+  'cancelled',
+  'expired',
+];
 
 export const ORDER_STATUS_TRANSITIONS = {
-  pending: ['accepted', 'rejected'],
-  accepted: ['completed'],
+  awaiting_confirmation: ['pending', 'cancelled', 'expired'],
+  pending: ['accepted', 'rejected', 'cancelled', 'awaiting_confirmation'],
+  accepted: ['completed', 'cancelled'],
   rejected: [],
   completed: [],
+  cancelled: [],
+  expired: [],
 };
 
 const orderItemSchema = new mongoose.Schema(
   {
+    productId: { type: String, trim: true, default: '' },
     name: { type: String, required: true, trim: true, maxlength: 120 },
     quantity: { type: String, required: true, trim: true, maxlength: 40 },
+    numericQuantity: { type: Number, default: null },
     unit: { type: String, trim: true, default: '', maxlength: 30 },
+    unitPrice: { type: Number, default: null },
+    subtotal: { type: Number, default: null },
+  },
+  { _id: false }
+);
+
+const priceSnapshotItemSchema = new mongoose.Schema(
+  {
+    productId: { type: String, required: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    quantity: { type: String, required: true, trim: true },
+    numericQuantity: { type: Number, required: true },
+    unit: { type: String, trim: true, default: '' },
+    unitPrice: { type: Number, required: true, min: 0 },
+    subtotal: { type: Number, required: true, min: 0 },
+    availableStockAtQuote: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+const quotationSchema = new mongoose.Schema(
+  {
+    totalAmount: { type: Number, default: 0, min: 0 },
+    currency: { type: String, default: 'INR' },
+    generatedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
+    confirmedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+    reconfirmReason: { type: String, trim: true, default: '' },
+    priceSnapshot: { type: [priceSnapshotItemSchema], default: [] },
+  },
+  { _id: false }
+);
+
+const stockReservationSchema = new mongoose.Schema(
+  {
+    reserved: { type: Boolean, default: false },
+    deducted: { type: Boolean, default: false },
+    released: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -44,6 +96,8 @@ const telegramMetaSchema = new mongoose.Schema(
 const orderSchema = new mongoose.Schema(
   {
     orderId: { type: String, required: true, unique: true, index: true },
+    shopKey: { type: String, default: 'primary', index: true },
+    customerId: { type: String, trim: true, default: '' },
     customerName: { type: String, required: true, trim: true, maxlength: 100 },
     customerPhone: { type: String, trim: true, default: '', maxlength: 25 },
     items: {
@@ -61,6 +115,33 @@ const orderSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    customerConfirmationStatus: {
+      type: String,
+      enum: ['not_required', 'pending', 'confirmed', 'cancelled', 'expired', 'reconfirmation_required'],
+      default: 'not_required',
+    },
+    quotation: {
+      type: quotationSchema,
+      default: () => ({}),
+    },
+    settlement: {
+      type: new mongoose.Schema({
+        revision: { type: Number, required: true },
+        totalPaise: { type: Number, required: true },
+        paidPaise: { type: Number, required: true },
+        previousPaidPaise: { type: Number, default: 0 },
+        paymentMethod: { type: String, enum: ['cash', 'upi', 'unknown'], default: 'unknown' },
+        previousPaymentMethod: { type: String, enum: ['cash', 'upi', 'unknown'], default: 'unknown' },
+        synced: { type: Boolean, default: false },
+        recordedAt: { type: Date, required: true },
+        note: { type: String, default: '' },
+      }, { _id: false }),
+      default: undefined,
+    },
+    stockReservation: {
+      type: stockReservationSchema,
+      default: () => ({}),
+    },
     source: {
       type: String,
       enum: ['telegram', 'web'],
@@ -71,9 +152,10 @@ const orderSchema = new mongoose.Schema(
       type: telegramMetaSchema,
       default: () => ({}),
     },
-    // Optional sparse unique keys for Phase 1/2 duplicate prevention (omit when absent)
+    // Optional sparse unique keys for Phase 1/2/3 duplicate prevention (omit when absent)
     idempotencyKey: { type: String, trim: true, unique: true, sparse: true },
     telegramDedupeKey: { type: String, trim: true, unique: true, sparse: true },
+    processedCallbackIds: { type: [String], default: [] },
     contentFingerprint: { type: String, index: true },
     statusHistory: {
       type: [statusHistorySchema],
@@ -83,6 +165,7 @@ const orderSchema = new mongoose.Schema(
     acceptedAt: { type: Date, default: null },
     rejectedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
   },
   {
     collection: 'orders',
@@ -94,5 +177,7 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ status: 1, requestedAt: -1 });
 orderSchema.index({ 'telegram.userId': 1, requestedAt: -1 });
 orderSchema.index({ 'telegram.chatId': 1, requestedAt: -1 });
+orderSchema.index({ 'quotation.expiresAt': 1, status: 1 });
+orderSchema.index({ processedCallbackIds: 1 });
 
 export const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);

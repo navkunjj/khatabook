@@ -11,9 +11,14 @@ export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAct
       <div className="cust-info">
         <div className="cust-name-line">
           <span className="cust-name">{customer.name}</span>
-          <span className="cust-phone num">{customer.phone}</span>
+          {customer.phone && <span className="cust-phone num">{customer.phone}</span>}
+          {customer.telegramChatId && <span className="order-source-tag">Telegram</span>}
         </div>
-        <div className="cust-last">Last: {customer.lastTx}</div>
+        <div className="cust-last">
+          Last: {customer.lastTx}
+          {customer.orderCount > 0 && ` · Orders: ${customer.orderCount}`}
+          {customer.telegramUsername && ` · @${customer.telegramUsername}`}
+        </div>
       </div>
 
       <div className="cust-right">
@@ -24,9 +29,10 @@ export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAct
         <button
           type="button"
           className="view-hisaab-btn"
+          disabled={mode === 'reminder' && !customer.telegramChatId}
           onClick={() => onAction(customer)}
         >
-          {mode === 'reminder' ? 'Send Reminder' : 'View Hisaab'}
+          {mode === 'reminder' ? (customer.telegramChatId ? 'Preview Telegram Reminder' : 'Telegram not linked') : 'View Hisaab'}
         </button>
       </div>
     </li>

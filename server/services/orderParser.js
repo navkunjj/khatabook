@@ -1,7 +1,16 @@
 import { createOrderRequest } from '../orders.js';
 import { createLlmProvider, getLlmProviderStatus, LlmProviderError } from './llmProvider.js';
 
-export const PARSER_INTENTS = ['create_order', 'needs_clarification', 'not_an_order'];
+export const PARSER_INTENTS = [
+  'create_order',
+  'browse_catalog',
+  'price_inquiry',
+  'check_total',
+  'confirm_order',
+  'cancel_order',
+  'needs_clarification',
+  'not_an_order',
+];
 export const PARSER_LANGUAGES = ['en', 'hi', 'hinglish', 'unknown'];
 
 const FORBIDDEN_TOP_LEVEL_KEYS = new Set([
@@ -96,7 +105,7 @@ export const PARSED_ORDER_JSON_SCHEMA = {
         required: ['name', 'quantity', 'unit'],
         properties: {
           name: { type: 'string', minLength: 1, maxLength: 120 },
-          quantity: { type: 'string', minLength: 1, maxLength: 40 },
+          quantity: { type: 'string', maxLength: 40 },
           unit: { type: 'string', maxLength: 30 },
         },
       },
@@ -112,27 +121,32 @@ export const PARSED_ORDER_JSON_SCHEMA = {
   },
 };
 
-const ORDER_PARSER_SYSTEM_PROMPT = `You are a strict order-extraction parser for an Indian kirana (grocery) shop.
+const ORDER_PARSER_SYSTEM_PROMPT = `You are a strict shopping-assistant parser for an Indian kirana (grocery) shop.
 Customer messages may be in English, Hindi (Devanagari), or Hinglish (Romanized Hindi).
 
-Your ONLY job is to extract structured order request JSON from the customer's message.
+Your ONLY job is to extract structured intent and product entities as JSON from the customer's message.
 
 STRICT RULES:
 1. Return ONLY valid JSON matching the exact schema. No markdown, no explanations.
 2. Allowed "intent" values:
-   - "create_order": Customer is clearly ordering one or more specific products with clear quantities.
+   - "create_order": Customer is clearly ordering one or more specific products with clear quantities (e.g. "2 kg rice aur 1 milk packet bhej do", "1 kg chini chahiye").
+   - "browse_catalog": Customer wants to see the shop's product list / menu / rates (e.g. "Products dikhao", "Kya kya milta hai?", "Show product catalog").
+   - "price_inquiry": Customer is asking the price, rate, or availability of one or more specific products without placing an order yet (e.g. "Rice ka price?", "Bhai chini aur chawal ka rate kya hai?", "Atta available hai?").
+   - "check_total": Customer is asking for the total amount of their current pending quotation (e.g. "Mera total kitna hua?", "Total bill batao").
+   - "confirm_order": Customer explicitly wants to confirm their current quotation (e.g. "Order confirm karo", "Haan confirm kar do").
+   - "cancel_order": Customer wants to cancel their current quotation or order (e.g. "Cancel kar do", "Order cancel karo").
    - "needs_clarification": Customer wants to order, but product name(s) or quantity/quantities are missing, vague, or ambiguous (e.g. "aata bhej do", "thoda chini", "kuch samaan chahiye").
-   - "not_an_order": Greeting, general question, balance inquiry, or unrelated message.
+   - "not_an_order": Greeting or unrelated message.
 3. Allowed "language" values: "en", "hi", "hinglish", "unknown".
 4. Extract each item with:
-   - "name": concise product name as stated by the customer (preserve brand/variant if mentioned).
-   - "quantity": numeric or clear count/amount string (e.g. "2", "500", "1.5").
+   - "name": concise product name as stated by the customer (preserve Hindi/Hinglish word or brand if mentioned).
+   - "quantity": numeric or clear count/amount string for orders (e.g. "2", "500", "1.5"), or "" for price_inquiry if no quantity was asked.
    - "unit": unit if stated (e.g. "kg", "g", "L", "ml", "packet", "bottle", "dozen", "piece", "pouch"), otherwise "".
 5. Extract optional delivery/packing instructions into "notes" (e.g. "evening pickup", "deliver to house"). Use "" if none.
 6. NEVER invent products, quantities, prices, stock availability, or totals.
 7. NEVER accept, reject, or set any order status.
 8. When "intent" is "needs_clarification", list unclear points in "ambiguities" and write a polite, short "clarificationQuestion" in the same language as the customer (Hindi, Hinglish, or English).
-9. When "intent" is "create_order" or "not_an_order", set "clarificationQuestion" to "" and "ambiguities" to [].`;
+9. When "intent" is anything other than "needs_clarification", set "clarificationQuestion" to "" and "ambiguities" to [].`;
 
 export class OrderParserError extends Error {
   constructor(code, message, statusCode = 422, details = undefined) {
@@ -304,6 +318,13 @@ export function validateParsedOrderOutput(rawOutput) {
 
   const items = rawItems.map(normalizeParsedItem);
   let intent = parsed.intent;
+
+  if (intent === 'price_inquiry' && items.length === 0) {
+    throw new OrderParserError(
+      'INCOMPLETE_AI_OUTPUT',
+      'AI output marked "price_inquiry" without any product names.'
+    );
+  }
 
   if (intent === 'create_order') {
     if (items.length === 0) {

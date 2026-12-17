@@ -2110,4 +2110,134 @@ svg {
   .order-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .inv-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Inventory & Products + Order Quotation Badges */
+.inv-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+@media (max-width: 900px) {
+  .inv-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inv-summary-grid .summary-card {
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.inv-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--negative-soft);
+  border: 1px solid #eccaca;
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--negative);
+}
+
+.inv-category-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.inv-category-select {
+  height: 34px;
+  padding: 0 var(--sp-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  color: var(--text-main);
+}
+
+.inv-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.inv-badge--ok {
+  background: var(--muted-green);
+  color: var(--primary);
+}
+
+.inv-badge--low {
+  background: #fbf3df;
+  color: #8a5a00;
+}
+
+.inv-badge--out {
+  background: var(--negative-soft);
+  color: var(--negative);
+}
+
+.inv-badge--inactive {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.inv-delete-btn {
+  color: var(--negative);
+}
+
+.inv-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.inv-hint {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+.inv-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.inv-check-row input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+}
+
+.order-status-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.order-status--cancelled,
+.order-status--expired {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.order-status--awaiting_confirmation {
+  background: #fbf3df;
+  color: #8a5a00;
 }

@@ -111,3 +111,10 @@ khatabook/
 - **No customer PII in Geniffy:** `server/geniffy.js` validates inputs before calling Geniffy and rejects requests containing phone numbers, email addresses, MongoDB URIs, or API keys (`HTTP 400`).
 - **Backend-only secrets:** `MONGODB_URI` and `GENIFFY_API_KEY` are read exclusively on the Express server via `dotenv` and are never bundled into the Vite frontend.
 - **TLS verification remains enabled:** the backend scripts use Node's `--use-system-ca` mode, so certificates trusted by the operating system (including an organisation's trusted inspection CA) are validated normally. For a private CA that is not in the operating-system trust store, configure its PEM file through `NODE_EXTRA_CA_CERTS` in the service environment before starting Node; do not place certificate material in the repository or disable TLS verification.
+
+## Telegram repeat orders and optional shopping memory
+
+- In a private chat, say “repeat my last order” or send `/repeat`. The bot reads only that sender’s latest completed Telegram order from MongoDB, then checks today’s exact product IDs, quantities, stock and prices. It never reuses old prices, delivery notes or payment details. The new quote still needs **Confirm Order**.
+- Linked customers can use `/memory_on` then `/memory_yes` to opt in. Optional Geniffy memory stores only a broad catalog category in a separate opaque space. Product picks come from MongoDB, not from Geniffy. No chat transcripts, names, Telegram IDs, balances or orders are copied to Geniffy.
+- `/usual` shows saved preferences and current product information when available. `/prefer dairy` is an example of setting an approved category explicitly. `/memory_off` stops optional memory reads/writes. `/memory_forget` then `/memory_forget_yes` requests deletion of the optional memory, not ordinary shop records.
+- Reordering works without Geniffy. Geniffy unavailability does not block Telegram orders; the bot does not claim that a save or deletion succeeded unless it is confirmed.

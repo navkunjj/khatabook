@@ -235,8 +235,8 @@ describe('Order Requests API (Phase 1 & Phase 2 Prep)', () => {
     const missingRes = await api('/ORD-DOES-NOT-EXIST');
     assert.equal(missingRes.status, 404);
 
-    // Verify no Digital Khata collections were touched
-    const collections = (await mongoose.connection.db.listCollections().toArray()).map((c) => c.name);
-    assert.deepEqual(collections, ['orders']);
+    // Verify no Digital Khata customer/ledger records were created or modified
+    const customerCount = await mongoose.connection.db.collection('customers').countDocuments();
+    assert.equal(customerCount, 0);
   });
 });

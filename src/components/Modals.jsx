@@ -187,7 +187,9 @@ export function EntryModal({
   const dlgRef = useRef(null);
   const amountRef = useRef(null);
   const [entryType, setEntryType] = useState(initialType || 'udhaar');
-  const [customerId, setCustomerId] = useState(selectedCustomerId || customers[0]?.id || '');
+  const [paymentMethod, setPaymentMethod] = useState('unknown');
+  const defaultCustomerId = selectedCustomerId || customers[0]?.id || '';
+  const [customerId, setCustomerId] = useState(defaultCustomerId);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -197,22 +199,27 @@ export function EntryModal({
   useEffect(() => {
     if (isOpen) {
       setEntryType(initialType || 'udhaar');
-      setCustomerId(selectedCustomerId || customers[0]?.id || '');
+      setCustomerId(defaultCustomerId);
+      setPaymentMethod('unknown');
       setAmount('');
       setNote('');
       setError('');
     }
-  }, [isOpen, initialType, selectedCustomerId, customers]);
+  }, [isOpen, initialType, defaultCustomerId]);
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (!customerId) {
+      setError('Add a customer first before recording an entry.');
+      return;
+    }
     const num = Number(amount);
     if (!(num > 0)) {
       setError('Enter a valid ₹ amount greater than 0.');
       amountRef.current?.focus();
       return;
     }
-    const saved = await onSaveEntry(customerId, entryType, num, note.trim());
+    const saved = await onSaveEntry(customerId, entryType, num, note.trim(), paymentMethod);
     if (saved) onClose();
     else setError('Could not save this entry. Please try again.');
   }
@@ -269,13 +276,18 @@ export function EntryModal({
               id="entry-cust-select"
               value={customerId}
               onChange={(e) => setCustomerId(e.target.value)}
+              disabled={customers.length === 0}
               required
             >
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.phone})
-                </option>
-              ))}
+              {customers.length === 0 ? (
+                <option value="">No customers yet</option>
+              ) : (
+                customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.phone || 'No phone'})
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -288,8 +300,8 @@ export function EntryModal({
                 ref={amountRef}
                 id="entry-amount"
                 type="number"
-                min="1"
-                step="1"
+                min="0.01"
+                step="0.01"
                 placeholder="500"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -311,6 +323,14 @@ export function EntryModal({
             </div>
           </div>
 
+          {entryType === 'jama' && (
+            <div className="field">
+              <label className="field-label" htmlFor="entry-payment-method">Payment method</label>
+              <select id="entry-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                <option value="unknown">Not recorded</option><option value="cash">Cash</option><option value="upi">UPI</option>
+              </select>
+            </div>
+          )}
           <p className="form-error" role="alert">
             {error}
           </p>
@@ -329,102 +349,75 @@ export function EntryModal({
   );
 }
 
-export function ReminderModal({ customer, shop, memoryState, onClose }) {
+export function ReminderModal({ customer, shop, onClose, onSend }) {
   const dlgRef = useRef(null);
+  const sendingRef = useRef(false);
   const [message, setMessage] = useState('');
-  const [appliedPrefs, setAppliedPrefs] = useState([]);
-  const [copyStatus, setCopyStatus] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [isSendError, setIsSendError] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
 
   useDialogSync(dlgRef, Boolean(customer), onClose);
-
   useEffect(() => {
-    if (customer) {
-      const built = buildReminderMessage(
-        customer,
-        shop,
-        memoryState?.memories,
-        memoryState?.briefing
-      );
-      setMessage(built.message);
-      setAppliedPrefs(built.applied);
-      setCopyStatus('');
-    }
-  }, [customer, shop, memoryState]);
+    if (!customer) return;
+    setMessage(buildReminderMessage(customer, shop).message);
+    setFeedback('');
+    setIsSendError(false);
+    setSent(false);
+  }, [customer, shop]);
 
-  const cleanDigits = customer ? customer.phone.replace(/\D/g, '') : '';
-  const waHref = customer ? `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}` : '#';
-
-  async function handleCopy() {
+  async function sendReminder(e) {
+    e.preventDefault();
+    if (!customer?.telegramChatId || !message.trim() || sendingRef.current || sent) return;
+    sendingRef.current = true;
+    setSending(true);
+    setIsSendError(false);
+    setFeedback('');
     try {
-      await navigator.clipboard.writeText(message);
-      setCopyStatus('Message copied to clipboard.');
-    } catch {
-      setCopyStatus('Select and copy the message above.');
+      await onSend(customer.id, message.trim());
+      setSent(true);
+      setFeedback('Reminder sent through the Telegram bot.');
+    } catch (error) {
+      setIsSendError(true);
+      setFeedback(error.status === 404 && !error.code
+        ? 'The running backend does not have Telegram reminders yet. Restart it and try again.'
+        : error.message || 'Telegram could not confirm the send. Check the chat before retrying.');
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
   }
 
   return (
-    <dialog
-      ref={dlgRef}
-      className="modal"
-      aria-labelledby="reminder-modal-title"
-      onClick={(e) => {
-        if (e.target === dlgRef.current) onClose();
-      }}
-    >
-      <div className="modal-card">
+    <dialog ref={dlgRef} className="modal" aria-labelledby="reminder-modal-title"
+      onCancel={(e) => { if (sendingRef.current) e.preventDefault(); }}
+      onClick={(e) => { if (e.target === dlgRef.current && !sendingRef.current) onClose(); }}>
+      <form className="modal-card" onSubmit={sendReminder}>
         <div className="modal-head">
-          <h2 id="reminder-modal-title">WhatsApp Payment Reminder</h2>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
-            <CloseIcon />
-          </button>
+          <h2 id="reminder-modal-title">Telegram Payment Reminder</h2>
+          <button className="icon-btn" type="button" onClick={onClose} disabled={sending} aria-label="Close"><CloseIcon /></button>
         </div>
-
         <div className="modal-body">
           <div className="wa-preview-meta">
-            <span>
-              To: <strong>{customer?.name}</strong>
-            </span>
-            <span className="num">{customer?.phone}</span>
+            <span>To: <strong>{customer?.name}</strong></span>
+            {customer?.telegramUsername && <span>@{customer.telegramUsername}</span>}
           </div>
-
-          {appliedPrefs.length > 0 && (
-            <div className="wa-memory-tag" role="status">
-              Using remembered preference: {appliedPrefs[0]}
-            </div>
-          )}
-
+          {!customer?.telegramChatId && <p>Customer must start your bot and be linked before you can send a reminder.</p>}
           <div className="field">
-            <label className="field-label" htmlFor="wa-message-text">
-              Message preview
-            </label>
-            <textarea
-              id="wa-message-text"
-              rows={4}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-            />
+            <label className="field-label" htmlFor="telegram-message-text">Message preview</label>
+            <textarea id="telegram-message-text" rows={4} maxLength={1000} value={message}
+              disabled={sending || sent} onChange={(e) => setMessage(e.target.value)} required />
           </div>
-
-          <p className="wa-status" aria-live="polite">
-            {copyStatus}
-          </p>
+          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{feedback}</p>
         </div>
-
         <div className="modal-foot">
-          <button className="btn btn--secondary" type="button" onClick={handleCopy}>
-            Copy Message
+          <button className="btn btn--secondary" type="button" onClick={onClose} disabled={sending}>{sent ? 'Done' : 'Cancel'}</button>
+          <button className="btn btn--primary" type="submit" disabled={!customer?.telegramChatId || !message.trim() || sending || sent}>
+            {sending ? 'Sending…' : sent ? 'Sent' : 'Send via Telegram'}
           </button>
-          <a
-            className="btn btn--primary"
-            href={waHref}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open WhatsApp
-          </a>
         </div>
-      </div>
+      </form>
     </dialog>
   );
 }
