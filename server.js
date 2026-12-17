@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './server/env.js';
 import cors from 'cors';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -11,13 +11,15 @@ import {
   saveShopkeeperMemory,
   syncShopReminderPreferences,
 } from './server/geniffy.js';
+import { createOrderRouter } from './server/orders.js';
+import { createTelegramBot } from './server/services/telegramBot.js';
 
 const app = express();
 const port = process.env.PORT || 5000;
 const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/khatabook';
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 const entrySchema = new mongoose.Schema(
   { id: { type: String, required: true }, date: String, ts: Number, type: { type: String, enum: ['udhaar', 'jama'] }, amount: Number, note: String, isToday: Boolean },
@@ -130,10 +132,41 @@ app.delete('/api/memory/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.use('/api/orders', createOrderRouter());
+
 app.use((error, _req, res, _next) => {
   console.error(error);
   const status = error.statusCode || error.status || 500;
   res.status(status).json({ message: status === 500 ? 'Geniffy or database error. Please try again.' : error.message });
 });
 
-mongoose.connect(mongoUri).then(async () => { await ensureSeedData(); app.listen(port, () => console.log(`Khatabook API running on ${port}`)); }).catch((error) => { console.error('Could not connect to MongoDB:', error.message); process.exit(1); });
+let httpServer = null;
+const telegramBot = createTelegramBot();
+let shuttingDown = false;
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Shutting down (${signal})...`);
+  await telegramBot.stop();
+  if (httpServer) {
+    await new Promise((resolve) => httpServer.close(resolve));
+  }
+  await mongoose.disconnect().catch(() => {});
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+mongoose
+  .connect(mongoUri)
+  .then(async () => {
+    await ensureSeedData();
+    httpServer = app.listen(port, () => console.log(`Khatabook API running on ${port}`));
+    telegramBot.start();
+  })
+  .catch((error) => {
+    console.error('Could not connect to MongoDB:', error.message);
+    process.exit(1);
+  });

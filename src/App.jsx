@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_CUSTOMERS, INITIAL_SHOP } from './data/initialKhata';
-import { khataApi, memoryApi } from './api';
+import { khataApi, memoryApi, ordersApi } from './api';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import {
@@ -10,6 +10,7 @@ import {
   SettingsView,
   TransactionsView,
 } from './components/Views';
+import { OrdersView } from './components/OrdersView';
 import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
 
 export default function App() {
@@ -20,6 +21,17 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [custFilter, setCustFilter] = useState('all');
   const [txFilter, setTxFilter] = useState('all');
+  const [orderFilter, setOrderFilter] = useState('pending');
+  const [orders, setOrders] = useState([]);
+  const [orderCounts, setOrderCounts] = useState({
+    all: 0,
+    pending: 0,
+    accepted: 0,
+    rejected: 0,
+    completed: 0,
+  });
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [busyOrderId, setBusyOrderId] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [syncMessage, setSyncMessage] = useState('');
@@ -107,7 +119,31 @@ export default function App() {
       })
       .finally(() => active && setMemoryLoading(false));
 
+    ordersApi
+      .list({ status: 'all' })
+      .then(({ orders: savedOrders, counts }) => {
+        if (!active) return;
+        setOrders(savedOrders || []);
+        if (counts) setOrderCounts(counts);
+      })
+      .catch(() => {})
+      .finally(() => active && setOrdersLoading(false));
+
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      ordersApi
+        .list({ status: 'all' })
+        .then(({ orders: savedOrders, counts }) => {
+          setOrders(savedOrders || []);
+          if (counts) setOrderCounts(counts);
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => window.clearInterval(timer);
   }, []);
 
   function showSyncMessage(message) {
@@ -211,6 +247,75 @@ export default function App() {
     }
   }
 
+  async function refreshOrders() {
+    setOrdersLoading(true);
+    try {
+      const { orders: savedOrders, counts } = await ordersApi.list({ status: 'all' });
+      setOrders(savedOrders || []);
+      if (counts) setOrderCounts(counts);
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not refresh order requests.');
+    } finally {
+      setOrdersLoading(false);
+    }
+  }
+
+  async function handleCreateOrder(orderData, idempotencyKey) {
+    try {
+      const { order } = await ordersApi.create(orderData, idempotencyKey);
+      setOrders((prev) => [order, ...prev]);
+      setOrderCounts((prev) => ({
+        ...prev,
+        all: prev.all + 1,
+        pending: prev.pending + 1,
+      }));
+      setOrderFilter('pending');
+      showSyncMessage(`Order ${order.orderId} saved`);
+      return { ok: true, order };
+    } catch (error) {
+      return { ok: false, message: error.message || 'Could not save order request.' };
+    }
+  }
+
+  async function handleTransitionOrder(orderId, action, note = '') {
+    setBusyOrderId(orderId);
+    try {
+      let result;
+      if (action === 'accept') result = await ordersApi.accept(orderId, note);
+      else if (action === 'reject') result = await ordersApi.reject(orderId, note);
+      else if (action === 'complete') result = await ordersApi.complete(orderId, note);
+      else throw new Error('Invalid order action.');
+
+      const updated = result.order;
+      setOrders((prev) => {
+        const next = prev.map((o) => (o.orderId === orderId ? updated : o));
+        const nextCounts = { all: next.length, pending: 0, accepted: 0, rejected: 0, completed: 0 };
+        next.forEach((o) => {
+          if (o.status in nextCounts) nextCounts[o.status] += 1;
+        });
+        setOrderCounts(nextCounts);
+        return next;
+      });
+      showSyncMessage(`Order ${orderId} marked as ${updated.status}`);
+      return true;
+    } catch (error) {
+      showSyncMessage(error.message || 'Could not update order status.');
+      return false;
+    } finally {
+      setBusyOrderId('');
+    }
+  }
+
+  async function handleInspectOrder(orderId) {
+    try {
+      const { order } = await ordersApi.get(orderId);
+      setOrders((prev) => prev.map((o) => (o.orderId === orderId ? order : o)));
+      return order;
+    } catch {
+      return null;
+    }
+  }
+
   return (
     <>
       <a className="skip-link" href="#main-content">
@@ -223,6 +328,7 @@ export default function App() {
           activeView={activeView}
           onSelectView={handleSelectView}
           customerCount={customers.length}
+          pendingOrderCount={orderCounts.pending}
           reminderCount={reminderCount}
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -286,6 +392,22 @@ export default function App() {
                   setSelectedCustomerId(custId);
                   setActiveView('overview');
                 }}
+              />
+            )}
+
+            {activeView === 'orders' && (
+              <OrdersView
+                orders={orders}
+                counts={orderCounts}
+                filter={orderFilter}
+                onFilterChange={setOrderFilter}
+                searchQuery={searchQuery}
+                loading={ordersLoading}
+                busyId={busyOrderId}
+                onRefresh={refreshOrders}
+                onCreateOrder={handleCreateOrder}
+                onTransitionOrder={handleTransitionOrder}
+                onInspectOrder={handleInspectOrder}
               />
             )}
 
