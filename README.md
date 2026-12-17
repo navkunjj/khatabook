@@ -4,9 +4,9 @@ A digital udhaar (credit) and hisaab (ledger) web application for kirana and nei
 
 ## Features
 
-- **Overview Dashboard**: Summary of *Total Lena Hai* (receivable), *Total Dena Hai* (advance/payable), today's transactions, quick customer hisaab panel, and Smart Shopkeeper Memory.
-- **Customers**: Add new customers with optional opening balance (*Udhaar* or *Advance*), filter, search by name or phone (`/` shortcut), and inspect per-customer transaction history.
-- **Transactions**: Filterable ledger of all *Udhaar* (credit given) and *Jama* (payment received) entries across customers.
+- **Overview Dashboard**: Summary of _Total Lena Hai_ (receivable), _Total Dena Hai_ (advance/payable), today's transactions, quick customer hisaab panel, and Smart Shopkeeper Memory.
+- **Customers**: Add new customers with optional opening balance (_Udhaar_ or _Advance_), filter, search by name or phone (`/` shortcut), and inspect per-customer transaction history.
+- **Transactions**: Filterable ledger of all _Udhaar_ (credit given) and _Jama_ (payment received) entries across customers.
 - **WhatsApp Reminders**: Generates payment reminder messages (`src/utils/reminderBuilder.js`) with optional UPI details and opens `wa.me` links or copies messages to clipboard. Personalizes language/tone (English, Hinglish, Hindi, short, formal, cash-only) using remembered shopkeeper preferences.
 - **Settings**: Update shop name, owner name, city, and UPI ID.
 - **Smart Shopkeeper Memory (Geniffy)**: Optional integration via `geniffy` SDK (`server/geniffy.js`) to save, query (`mem.ask`), and delete non-PII shopkeeper preferences and store rules across sessions.
@@ -54,26 +54,31 @@ khatabook/
 ## Setup & Running Locally
 
 1. **Install dependencies**
+
    ```bash
    npm install
    ```
 
 2. **Configure environment variables**
    Copy `.env.example` to `.env` and fill in your values:
+
    ```env
    MONGODB_URI=mongodb://127.0.0.1:27017/khatabook
    PORT=5000
    GENIFFY_API_KEY=
    GENIFFY_SPACE_ID=khatabook-demo-shop
    ```
+
    > **Note:** `GENIFFY_API_KEY` is optional. If omitted, Khatabook continues to work normally with MongoDB while Smart Shopkeeper Memory shows as unconfigured.
 
 3. **Start the backend API server** (port `5000` by default)
+
    ```bash
    npm run server
    ```
 
 4. **Start the frontend dev server** (port `5173` by default) in a separate terminal
+
    ```bash
    npm run dev
    ```
@@ -87,6 +92,7 @@ khatabook/
 ## API Endpoints
 
 ### Khata & Shop (MongoDB)
+
 - `GET /api/health` — Health check (`{ ok: true }`)
 - `GET /api/dashboard` — Fetch shop profile and all customers
 - `POST /api/customers` — Create a customer (`name`, `phone`, `opening`, `openingType`)
@@ -94,12 +100,13 @@ khatabook/
 - `PUT /api/shop` — Update shop profile (`shopName`, `ownerName`, `city`, `upi`)
 
 ### Smart Shopkeeper Memory (Geniffy)
+
 - `GET /api/memory/session` — Fetch session briefing and saved memories
 - `POST /api/memory` — Save a shopkeeper preference or store rule (`text`, `category`)
 - `POST /api/memory/assist` — Ask a question against saved shopkeeper memories (`question`)
 - `DELETE /api/memory/:id` — Delete a saved memory by ID
 
-## Privacy & Security
+## Privacy and Security
 
 - **No customer PII in Geniffy:** `server/geniffy.js` validates inputs before calling Geniffy and rejects requests containing phone numbers, email addresses, MongoDB URIs, or API keys (`HTTP 400`).
 - **Backend-only secrets:** `MONGODB_URI` and `GENIFFY_API_KEY` are read exclusively on the Express server via `dotenv` and are never bundled into the Vite frontend.
