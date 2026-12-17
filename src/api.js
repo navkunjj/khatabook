@@ -20,6 +20,7 @@ export const khataApi = {
 
 export const memoryApi = {
   getSession: () => request('/memory/session'),
+  getContext: (purpose) => request(`/memory/context/${encodeURIComponent(purpose)}`),
   save: (text, category = 'preference') =>
     request('/memory', { method: 'POST', body: JSON.stringify({ text, category }) }),
   assist: (question) =>

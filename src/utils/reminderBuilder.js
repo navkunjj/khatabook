@@ -13,7 +13,7 @@ function collectPreferenceTexts(memories = [], briefing = '') {
   return items;
 }
 
-function detectReminderPreferences(memories = [], briefing = '') {
+function detectReminderPreferences(memories = [], briefing = '', defaults = {}) {
   const texts = collectPreferenceTexts(memories, briefing);
   const combined = texts.join(' \n ').toLowerCase();
 
@@ -21,10 +21,10 @@ function detectReminderPreferences(memories = [], briefing = '') {
     ? 'hinglish'
     : /\bhindi\b/.test(combined)
     ? 'hindi'
-    : 'english';
+    : defaults.reminderLanguage || 'english';
 
-  const isShort = /\b(short|brief|concise|one line|1 line)\b/.test(combined);
-  const isFormal = /\bformal\b/.test(combined) && !/\b(polite|friendly|warm)\b/.test(combined);
+  const isShort = /\b(short|brief|concise|one line|1 line)\b/.test(combined) || (!combined && defaults.reminderLength === 'short');
+  const isFormal = (/\bformal\b/.test(combined) && !/\b(polite|friendly|warm)\b/.test(combined)) || (!combined && defaults.reminderTone === 'formal');
   const omitUpi = /\b(cash only|no upi|without upi|do not mention upi|don't mention upi)\b/.test(combined);
 
   const applied = texts.filter((t) =>
@@ -40,7 +40,7 @@ export function buildReminderMessage(customer, shop, memories = [], briefing = '
   const amount = fmtINR(customer.balance);
   const shopName = shop?.shopName || 'our shop';
   const upi = shop?.upi?.trim();
-  const prefs = detectReminderPreferences(memories, briefing);
+  const prefs = detectReminderPreferences(memories, briefing, shop);
   const showUpi = Boolean(upi) && !prefs.omitUpi;
 
   if (prefs.language === 'hinglish') {

@@ -16,6 +16,9 @@ export const INITIAL_SHOP = {
   ownerName: 'Ramesh Sharma',
   city: 'Sector 14, Gurugram',
   upi: 'sharmakirana@upi',
+  reminderLanguage: 'hinglish',
+  reminderTone: 'polite',
+  reminderLength: 'standard',
 };
 
 export const INITIAL_CUSTOMERS = [

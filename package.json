@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "server": "node server.js",
+    "server": "node --use-system-ca server.js",
+    "verify:geniffy": "node --use-system-ca scripts/verify-geniffy.js",
     "build": "vite build",
     "preview": "vite preview"
   },

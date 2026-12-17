@@ -32,6 +32,7 @@ export default function App() {
     memories: [],
     message: '',
   });
+  const [reminderMemoryState, setReminderMemoryState] = useState(null);
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [entryModalState, setEntryModalState] = useState({ open: false, type: 'udhaar' });
@@ -132,6 +133,15 @@ export default function App() {
         });
       }, 40);
     }
+  }
+
+  function handleOpenReminder(customer) {
+    setReminderCustomer(customer);
+    // Memory context is fetched without customer, balance, transaction, or UPI data.
+    memoryApi
+      .getContext('reminder')
+      .then((context) => setReminderMemoryState(context))
+      .catch(() => setReminderMemoryState(null));
   }
 
   async function handleAddEntry(custId, type, amount, note) {
@@ -244,7 +254,7 @@ export default function App() {
                 onClearSearch={() => setSearchQuery('')}
                 onSelectCustomerHisaab={handleSelectCustomerHisaab}
                 onAddEntry={handleAddEntry}
-                onOpenReminder={(cust) => setReminderCustomer(cust)}
+                onOpenReminder={handleOpenReminder}
                 onOpenCustomerModal={() => setCustomerModalOpen(true)}
                 onOpenEntryWithType={(type) => setEntryModalState({ open: true, type })}
                 onNavigate={handleSelectView}
@@ -283,7 +293,7 @@ export default function App() {
               <RemindersView
                 customers={customers}
                 searchQuery={searchQuery}
-                onOpenReminder={(cust) => setReminderCustomer(cust)}
+                onOpenReminder={handleOpenReminder}
               />
             )}
 
@@ -312,8 +322,11 @@ export default function App() {
       <ReminderModal
         customer={reminderCustomer}
         shop={shop}
-        memoryState={memoryState}
-        onClose={() => setReminderCustomer(null)}
+        memoryState={reminderMemoryState || memoryState}
+        onClose={() => {
+          setReminderCustomer(null);
+          setReminderMemoryState(null);
+        }}
       />
     </>
   );

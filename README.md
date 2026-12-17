@@ -10,6 +10,7 @@ A digital udhaar (credit) and hisaab (ledger) web application for kirana and nei
 - **WhatsApp Reminders**: Generates payment reminder messages (`src/utils/reminderBuilder.js`) with optional UPI details and opens `wa.me` links or copies messages to clipboard. Personalizes language/tone (English, Hinglish, Hindi, short, formal, cash-only) using remembered shopkeeper preferences.
 - **Settings**: Update shop name, owner name, city, and UPI ID.
 - **Smart Shopkeeper Memory (Geniffy)**: Optional integration via `geniffy` SDK (`server/geniffy.js`) to save, query (`mem.ask`), and delete non-PII shopkeeper preferences and store rules across sessions.
+- **Operational Preference Sync**: Saving reminder language, tone, or length stores the preference in MongoDB and mirrors one deduplicated, non-sensitive reminder rule to the configured shop's Geniffy space. Geniffy outages never delay the settings save.
 
 ## Tech Stack
 
@@ -46,7 +47,7 @@ khatabook/
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 22.15+ (uses the system CA store for trusted local HTTPS-inspection roots)
 - MongoDB running locally (default `mongodb://127.0.0.1:27017/khatabook`) or a MongoDB Atlas connection string
 - Optional: A [Geniffy](https://geniffy.com) API key for Smart Shopkeeper Memory
 
@@ -102,3 +103,4 @@ khatabook/
 
 - **No customer PII in Geniffy:** `server/geniffy.js` validates inputs before calling Geniffy and rejects requests containing phone numbers, email addresses, MongoDB URIs, or API keys (`HTTP 400`).
 - **Backend-only secrets:** `MONGODB_URI` and `GENIFFY_API_KEY` are read exclusively on the Express server via `dotenv` and are never bundled into the Vite frontend.
+- **TLS verification remains enabled:** the backend scripts use Node's `--use-system-ca` mode, so certificates trusted by the operating system (including an organisation's trusted inspection CA) are validated normally. For a private CA that is not in the operating-system trust store, configure its PEM file through `NODE_EXTRA_CA_CERTS` in the service environment before starting Node; do not place certificate material in the repository or disable TLS verification.

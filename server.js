@@ -6,8 +6,10 @@ import { INITIAL_CUSTOMERS, INITIAL_SHOP, fmtINR } from './src/data/initialKhata
 import {
   assistWithMemory,
   deleteShopkeeperMemory,
+  getRelevantShopkeeperMemory,
   getSessionMemory,
   saveShopkeeperMemory,
+  syncShopReminderPreferences,
 } from './server/geniffy.js';
 
 const app = express();
@@ -26,7 +28,12 @@ const customerSchema = new mongoose.Schema(
   { versionKey: false }
 );
 const shopSchema = new mongoose.Schema(
-  { key: { type: String, unique: true, default: 'primary' }, shopName: String, ownerName: String, city: String, upi: String },
+  {
+    key: { type: String, unique: true, default: 'primary' }, shopName: String, ownerName: String, city: String, upi: String,
+    reminderLanguage: { type: String, enum: ['english', 'hinglish', 'hindi'], default: 'hinglish' },
+    reminderTone: { type: String, enum: ['polite', 'friendly', 'formal'], default: 'polite' },
+    reminderLength: { type: String, enum: ['short', 'standard'], default: 'standard' },
+  },
   { versionKey: false }
 );
 const Customer = mongoose.model('Customer', customerSchema);
@@ -79,16 +86,30 @@ app.post('/api/customers/:id/entries', async (req, res, next) => {
 });
 app.put('/api/shop', async (req, res, next) => {
   try {
-    const { shopName, ownerName, city = '', upi = '' } = req.body;
+    const { shopName, ownerName, city = '', upi = '', reminderLanguage = 'hinglish', reminderTone = 'polite', reminderLength = 'standard' } = req.body;
     if (!shopName?.trim() || !ownerName?.trim()) return res.status(400).json({ message: 'Shop and shopkeeper names are required.' });
-    const shop = await Shop.findOneAndUpdate({ key: 'primary' }, { $set: { shopName: shopName.trim(), ownerName: ownerName.trim(), city: city.trim(), upi: upi.trim() } }, { new: true, upsert: true, setDefaultsOnInsert: true });
+    if (!['english', 'hinglish', 'hindi'].includes(reminderLanguage) || !['polite', 'friendly', 'formal'].includes(reminderTone) || !['short', 'standard'].includes(reminderLength)) return res.status(400).json({ message: 'Invalid reminder preference.' });
+    const previous = await Shop.findOne({ key: 'primary' }).lean();
+    const shop = await Shop.findOneAndUpdate({ key: 'primary' }, { $set: { shopName: shopName.trim(), ownerName: ownerName.trim(), city: city.trim(), upi: upi.trim(), reminderLanguage, reminderTone, reminderLength } }, { new: true, upsert: true, setDefaultsOnInsert: true });
     res.json({ shop });
+    const preferenceChanged = !previous || previous.reminderLanguage !== reminderLanguage || previous.reminderTone !== reminderTone || previous.reminderLength !== reminderLength;
+    if (preferenceChanged) {
+      void syncShopReminderPreferences({ reminderLanguage, reminderTone, reminderLength })
+        .then((result) => {
+          if (!result.synced) console.warn('Geniffy reminder preference mirror skipped:', result.reason);
+        })
+        .catch(() => console.warn('Geniffy reminder preference mirror failed.'));
+    }
   } catch (error) { next(error); }
 });
 
 app.get('/api/memory/session', async (_req, res) => {
   const session = await getSessionMemory();
   res.json(session);
+});
+app.get('/api/memory/context/:purpose', async (req, res) => {
+  const context = await getRelevantShopkeeperMemory({ purpose: req.params.purpose });
+  res.json(context);
 });
 app.post('/api/memory', async (req, res, next) => {
   try {

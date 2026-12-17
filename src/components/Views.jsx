@@ -409,6 +409,9 @@ export function SettingsView({ shop, onSaveShop }) {
       ownerName: form.ownerName.trim(),
       city: form.city.trim(),
       upi: form.upi.trim(),
+      reminderLanguage: form.reminderLanguage,
+      reminderTone: form.reminderTone,
+      reminderLength: form.reminderLength,
     });
     setSavedMsg(saved ? 'Shop details saved to MongoDB.' : 'Could not save shop details. Please try again.');
   }
@@ -455,6 +458,33 @@ export function SettingsView({ shop, onSaveShop }) {
                 required
               />
             </div>
+          </div>
+
+          <div className="field-row">
+            <div className="field">
+              <label className="field-label" htmlFor="set-reminder-language">Reminder language</label>
+              <select id="set-reminder-language" value={form.reminderLanguage || 'hinglish'} onChange={(e) => { setForm({ ...form, reminderLanguage: e.target.value }); setSavedMsg(''); }}>
+                <option value="hinglish">Hinglish</option>
+                <option value="hindi">Hindi</option>
+                <option value="english">English</option>
+              </select>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="set-reminder-tone">Reminder tone</label>
+              <select id="set-reminder-tone" value={form.reminderTone || 'polite'} onChange={(e) => { setForm({ ...form, reminderTone: e.target.value }); setSavedMsg(''); }}>
+                <option value="polite">Polite</option>
+                <option value="friendly">Friendly</option>
+                <option value="formal">Formal</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="set-reminder-length">Reminder length</label>
+            <select id="set-reminder-length" value={form.reminderLength || 'standard'} onChange={(e) => { setForm({ ...form, reminderLength: e.target.value }); setSavedMsg(''); }}>
+              <option value="standard">Standard</option>
+              <option value="short">Short</option>
+            </select>
           </div>
 
           <div className="field-row">
