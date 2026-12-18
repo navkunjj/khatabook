@@ -852,7 +852,10 @@ export function createTelegramBot({
       });
       if (typeof generateConversation === 'function' && ['shop_only', 'greeting', 'thanks'].includes(route)) {
         try {
-          const reply = await generateConversation({ text, context, customerName, catalog: await listCatalog() });
+          const preference = shoppingMemoryEnabled && msg.chat?.type === 'private' && isPrivateSender && shoppingMemory.conversationPreference
+            ? await shoppingMemory.conversationPreference({ chatId, userId }).catch(() => null) : null;
+          const reply = await generateConversation({ text, context, customerName, catalog: await listCatalog(),
+            shoppingPreference: preference?.enabled ? preference.categoryLabel : null });
           await remember('help', lang);
           await sendReply(chatId, reply, messageId);
           return { status: 'conversation_sent' };

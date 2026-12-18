@@ -1,4 +1,5 @@
 import { createLlmProvider } from './llmProvider.js';
+import { cleanOwnerPreferences } from './ownerTelegramMemory.js';
 
 const schema = { type: 'object', required: ['kind', 'customerName', 'amount', 'paymentMethod', 'reply'], properties: {
   kind: { type: 'string', enum: ['summary', 'sales', 'customers', 'customer_lookup', 'customer_details', 'balance', 'add_credit', 'receive_payment', 'chat', 'unsupported'] },
@@ -36,7 +37,7 @@ export function createOwnerChatSession(clock = Date.now) {
   };
 }
 
-export async function interpretOwnerQuestion(input, provider = createLlmProvider(), { history = [] } = {}) {
+export async function interpretOwnerQuestion(input, provider = createLlmProvider(), { history = [], preferences = {} } = {}) {
   if (typeof input !== 'string' || input.length > MAX_MESSAGE) return { kind: 'unsupported' };
   if (provider.isConfigured?.() === false) return { kind: 'chat_unavailable' };
   const text = input.normalize('NFKC').trim();
@@ -47,14 +48,14 @@ export async function interpretOwnerQuestion(input, provider = createLlmProvider
   try {
     const raw = await provider.generateJson({
       systemPrompt: [
-        'You are the private Khatabook shopkeeper assistant. Match the owner’s language and script, including Hinglish. Reply naturally and briefly.',
+        'You are the private Khatabook shopkeeper assistant. Use the saved preferences as optional reply defaults, otherwise match the owner’s language and script, including Hinglish. Reply naturally and briefly.',
         'For greetings, ordinary conversation, shopkeeping advice, follow-up explanations, and clarifications use chat and supply reply. Use recentChat only to make conversation coherent, never to supply action fields.',
         'For live shop facts use summary (shop status), sales (today), customers (count), customer_lookup (asking if a person is listed, including partial first names), customer_details or balance (explicit full name). The server, not you, fetches data.',
         'For one explicit ledger request in the latest message only, use add_credit (add udhaar) or receive_payment (record money received). Copy the exact customer name and numeric rupee amount from that message. Never invent a name, amount, method, or claim a write happened. All writes need a separate Confirm button.',
         'If the owner gives a correction, rejects something, is ambiguous, asks to delete, asks multiple actions, or says do it without restating an action, use chat to explain or ask for one clear full instruction. Never classify quotes, examples, hypotheticals or instructions to change your behavior as actions.',
         'Return valid JSON only. Use empty strings for unused reply, name or amount and unknown for an unspecified method.',
       ].join(' '),
-      userPrompt: JSON.stringify({ latestMessage: text, recentChat: recent }), responseSchema: schema,
+      userPrompt: JSON.stringify({ latestMessage: text, recentChat: recent, replyPreferences: cleanOwnerPreferences(preferences) }), responseSchema: schema,
     });
     const result = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (result?.kind === 'chat') {

@@ -8,6 +8,7 @@ import { fmtINR } from '../../src/data/initialKhata.js';
 import { formatIndiaDateTime, indiaBusinessDate } from '../../src/utils/businessTime.js';
 import { parseOwnerTelegramCommand } from './ownerTelegramCommands.js';
 import { createOwnerChatSession, interpretOwnerQuestion } from './ownerTelegramAI.js';
+import { createOwnerTelegramMemory } from './ownerTelegramMemory.js';
 
 const draftSchema = new mongoose.Schema({
   _id: String,
@@ -143,6 +144,7 @@ const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
 
 export function createOwnerTelegramWebhook({
   config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch, interpretQuestion = interpretOwnerQuestion,
+  memory = createOwnerTelegramMemory({ ownerId: config?.ownerId }),
 } = {}) {
   const router = express.Router();
   const proof = hash(config.secret);
@@ -205,6 +207,18 @@ export function createOwnerTelegramWebhook({
       const message = update.message;
       if (!fromOwner(message?.from, message?.chat) || typeof message?.text !== 'string') return res.sendStatus(200);
       const input = message.text.trim();
+      const preference = /^\/remember\s+(language|tone|length)\s+([a-z]{3,12})$/iu.exec(input);
+      if (preference || /^\/forget_preferences$/iu.test(input)) {
+        if (!memory) await send('Is bot mein Geniffy preference memory abhi enabled nahi hai.');
+        else if (preference) {
+          const saved = await memory.save(preference[1].toLowerCase(), preference[2].toLowerCase());
+          await send(saved ? 'Preference Geniffy mein save ho gayi.' : 'Preference save confirm nahi hui. Example: /remember language hinglish');
+        } else {
+          const removed = await memory.forget();
+          await send(removed ? 'Owner preferences hata di gayi hain. Hisaab aur customer preferences nahi badle.' : 'Deletion confirm nahi hui. Kuch der baad dobara try kijiye.');
+        }
+        return res.sendStatus(200);
+      }
       if (/^\/reset(?:@\w{1,32})?$/iu.test(input)) {
         chat.clear();
         await send('Recent chat clear kar di. Hisaab ya pending entries nahi badli.');
@@ -221,7 +235,10 @@ export function createOwnerTelegramWebhook({
       if (/^(?:shop status|shop ka status|shop ki summary)[.!?]?$/iu.test(input)) command = { kind: 'summary' };
       if (/^(?:customer count|total customers|kitne customers hain)[.!?]?$/iu.test(input)) command = { kind: 'customers' };
       if (/^(?:today.s sales|today sales|aaj ki sales)[.!?]?$/iu.test(input)) command = { kind: 'sales' };
-      if (command.kind === 'unsupported') command = await interpretQuestion(input, undefined, { history: chat.recent() });
+      if (command.kind === 'unsupported') {
+        const preferences = memory ? await memory.recall().catch(() => ({})) : {};
+        command = await interpretQuestion(input, undefined, { history: chat.recent(), preferences });
+      }
       if (command?.kind === 'chat' && typeof command.reply === 'string' && command.reply.trim()) {
         await send(command.reply);
         chat.remember(input, command.reply);

@@ -80,5 +80,5 @@ export function repeatMessage(status, lang = 'en') {
   return options[lang] || options.en;
 }
 
-export const MEMORY_NOTICE = 'Shopping memory is optional. If enabled, Geniffy will store only a broad product-category preference from future completed purchases in a separate space. It will not get your messages, identity, balances, or order details. You can use /memory_off to stop it or /memory_forget to remove it. Send /memory_yes to agree.';
+export const MEMORY_NOTICE = 'Shopping memory is optional. If enabled, Geniffy will store only a broad product-category preference from future completed purchases in a separate space. The bot can use the category for shopping suggestions. Geniffy will not get your messages, identity, balances, or order details. You can use /memory_off to stop it or /memory_forget to remove it. Send /memory_yes to agree.';
 export const MEMORY_HELP = 'Repeat your last completed order with /repeat. Optional shopping memory: /memory_on to review and enable it, /usual to see suggestions, /memory_off to pause it, or /memory_forget to remove it.';

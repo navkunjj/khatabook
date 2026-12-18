@@ -135,3 +135,10 @@ khatabook/
 - Linked customers can use `/memory_on` then `/memory_yes` to opt in. Optional Geniffy memory stores only a broad catalog category in a separate opaque space. Product picks come from MongoDB, not from Geniffy. The shopping memory service excludes chat transcripts, names, Telegram IDs, balances and order details.
 - `/usual` shows saved preferences and current product information when available. `/prefer dairy` is an example of setting an approved category explicitly. `/memory_off` stops optional memory reads/writes. `/memory_forget` then `/memory_forget_yes` requests deletion of the optional memory, not ordinary shop records.
 - Reordering works without Geniffy. Geniffy unavailability does not block Telegram orders; the bot does not claim that a save or deletion succeeded unless it is confirmed.
+
+## Separated bot memory (opt-in)
+
+- Implementation notes are saved separately in the Geniffy engineering space and are never part of either bot's prompts.
+- The authenticated owner can use /remember language hinglish, /remember tone polite, /remember length short and /forget_preferences. Only allowlisted reply preferences go to the opaque owner space. The stable scope key should be a server-only random secret of at least 32 characters.
+- Customers must explicitly opt in from their own linked, private Telegram chat. A permitted category can inform Gemini suggestions, while MongoDB decides current product details and availability. Disabling memory stops use; forgetting removes only that customer's preference space.
+- Both hosted switches default off. Use the dedicated server-only bot credential; do not enable the general Geniffy web routes to activate this. Existing ledger and shop records, raw transcripts, contact information, internal IDs and prices are not imported into Geniffy. Conversation context remains separate from account operations and cannot authorize writes.

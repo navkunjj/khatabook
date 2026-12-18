@@ -311,6 +311,16 @@ export function createCustomerShoppingMemory({
       });
     },
 
+    conversationPreference(identity) {
+      return withLinked(identity, async (customerId) => {
+        const row = await store.get(customerId);
+        const category = row?.forgetPending ? null : availableCategory(row);
+        if (!category) return statusResult('no_preference');
+        // The MongoDB consent and scoped preference are authoritative. Never accept arbitrary remote text.
+        return statusResult('saved', true, category);
+      });
+    },
+
     recall(identity) {
       return withLinked(identity, async (customerId, who) => {
         const row = await store.get(customerId);

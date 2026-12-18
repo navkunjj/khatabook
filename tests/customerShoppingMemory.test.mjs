@@ -142,6 +142,14 @@ test('provides independent spaces for different customers and validates explicit
   assert.notEqual(f.sent[0].space, f.sent[1].space);
   assert.equal((await f.service.recall(first)).category, 'dairy');
   assert.equal((await f.service.recall(second)).category, 'grains');
+  const customerOne = await f.service.conversationPreference(first);
+  const customerTwo = await f.service.conversationPreference(second);
+  assert.equal(customerOne.category, 'dairy');
+  assert.equal(customerTwo.category, 'grains');
+  assert.deepEqual(customerOne.products, []);
+  await f.service.disable(first);
+  assert.equal((await f.service.conversationPreference(first)).enabled, false);
+  assert.equal((await f.service.conversationPreference(second)).category, 'grains');
   assert.equal(f.local.size, 2);
 });
 

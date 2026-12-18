@@ -6,6 +6,8 @@ import { createHostedCatalogParser } from './hostedTelegramCatalog.js';
 import { createOrderParser } from './orderParser.js';
 import { generateShopConversation, interpretShopQuestion } from './telegramConversation.js';
 import { createLlmProvider } from './llmProvider.js';
+import { Geniffy } from 'geniffy';
+import { createCustomerShoppingMemory } from './customerShoppingMemory.js';
 import { createHostedTelegramContext, createHostedTelegramReceipts } from './hostedTelegramContext.js';
 import express from 'express';
 import { createTelegramBot } from './telegramBot.js';
@@ -201,6 +203,9 @@ export function createHostedTelegramWebhook({
     return fetchImpl(url, { ...options, body: JSON.stringify(body), signal: AbortSignal.timeout(6500) });
   }
 
+  const assistantKey = String(env.GENIFFY_ASSISTANT_API_KEY || '').trim();
+  const customerMemoryEnabled = production && env.GENIFFY_CUSTOMER_MEMORY_ENABLED === '1' && Boolean(assistantKey);
+  const customerMemoryClient = customerMemoryEnabled ? new Geniffy({apiKey:assistantKey,timeout:3000,maxRetries:0}) : null;
   const bot = botFactory({
     token,
     fetchImpl: relay,
@@ -218,7 +223,8 @@ export function createHostedTelegramWebhook({
       const shop = await loadShop();
       return generateShopConversation({ ...input, shopName: shop?.shopName, provider: createLlmProvider({ env }) });
     } } : {}),
-    shoppingMemoryEnabled: false,
+    shoppingMemoryEnabled: customerMemoryEnabled,
+    ...(customerMemoryClient ? { shoppingMemory: createCustomerShoppingMemory({getClient: () => customerMemoryClient}) } : {}),
     ...(production ? {
       chatContext: contextStore || createHostedTelegramContext({ key: token }),
       authorizeCallbackOrder: ownsOrder,
