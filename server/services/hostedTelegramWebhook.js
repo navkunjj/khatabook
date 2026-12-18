@@ -125,6 +125,7 @@ export function createHostedTelegramWebhook({
   botFactory = createTelegramBot,
   registerNotifier = setOrderStatusNotifier,
   listCatalog = listActiveCatalog,
+  loadShop = async () => null,
   onProductDemand,
   updateReminderPreference = async ({ chatId, userId, optOut }) => {
     const result = await Customer.updateOne(
@@ -213,7 +214,10 @@ export function createHostedTelegramWebhook({
     interpretConversation: production
       ? (input) => interpretShopQuestion({ ...input, provider: createLlmProvider({ env }) })
       : async () => null,
-    ...(production ? { generateConversation: (input) => generateShopConversation({ ...input, provider: createLlmProvider({ env }) }) } : {}),
+    ...(production ? { generateConversation: async (input) => {
+      const shop = await loadShop();
+      return generateShopConversation({ ...input, shopName: shop?.shopName, provider: createLlmProvider({ env }) });
+    } } : {}),
     shoppingMemoryEnabled: false,
     ...(production ? {
       chatContext: contextStore || createHostedTelegramContext({ key: token }),
@@ -221,7 +225,9 @@ export function createHostedTelegramWebhook({
       onProductDemand,
       updateReminderPreference,
     } : {}),
-    logger: { log() {}, warn() {}, error() {} },
+    logger: { log() {}, error() {}, warn(message, code) {
+      if (production && message === 'Telegram chatbot unavailable:') console.warn(message, code);
+    } },
   });
 
   inbound.post('/', (req, res, next) => {

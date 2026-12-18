@@ -59,6 +59,7 @@ const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
     TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET || process.env.DEMO_TELEGRAM_WEBHOOK_SECRET,
   } : process.env,
   onProductDemand: productDemand?.record,
+  loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean(),
 }) : null;
 const ownerTelegram = ownerTelegramConfig(process.env, privateShop);
 const initialShop = hostedDemo

@@ -852,11 +852,13 @@ export function createTelegramBot({
       });
       if (typeof generateConversation === 'function' && ['shop_only', 'greeting', 'thanks'].includes(route)) {
         try {
-          const reply = await generateConversation({ text, context, catalog: await listCatalog() });
+          const reply = await generateConversation({ text, context, customerName, catalog: await listCatalog() });
           await remember('help', lang);
           await sendReply(chatId, reply, messageId);
           return { status: 'conversation_sent' };
-        } catch {
+        } catch (error) {
+          const code = ['NOT_CONFIGURED', 'UNSUPPORTED_PROVIDER', 'TIMEOUT', 'NETWORK_ERROR', 'PROVIDER_HTTP_ERROR', 'PROVIDER_BLOCKED', 'PROVIDER_INCOMPLETE', 'EMPTY_RESPONSE'].includes(error?.code) ? error.code : 'OTHER';
+          logger.warn('Telegram chatbot unavailable:', code);
           await sendReply(chatId, 'Sorry ji, AI chatbot abhi available nahi hai. Please thodi der baad dobara try karein.', messageId);
           return { status: 'conversation_unavailable' };
         }
