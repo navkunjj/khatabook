@@ -153,6 +153,46 @@ function buildPriceLookupMessage(results = [], language = 'en') {
   return lines.join('\n');
 }
 
+function buildStockInquiryReply(result, product, lang = 'en') {
+  const labels = {
+    en: {
+      missing: 'Which item should I check? Send a product name, like rice or oil.',
+      not_found: 'I couldn’t find that item in our catalog. Try another name or send /products.',
+      ambiguous: 'Which one did you want? ',
+      available: (name, price, unit) => 'Yes, ' + name + ' is in stock at ' + price + ' per ' + unit + ' pack. How much would you like? Send the quantity and I’ll prepare a quote for you to confirm.',
+      unavailable: (name, price, unit) => 'Sorry, ' + name + ' is out of stock right now. The listed price is ' + price + ' per ' + unit + ' pack. Ask for a different item and I’ll check it.',
+    },
+    hinglish: {
+      missing: 'Ji, kaunsa samaan check karun? Samaan ka naam batayein, jaise chawal ya tel.',
+      not_found: 'Maaf kijiye, yeh samaan catalog mein nahi mila. Koi aur naam batayein ya /products bhejein.',
+      ambiguous: 'Ji, inmein se kaunsa chahiye? ',
+      available: (name, price, unit) => 'Haan ji, ' + name + ' stock mein hai. ' + unit + ' pack ka daam ' + price + ' hai. Kitna chahiye? Quantity batayein, main quote bhejunga; order aapke confirm karne par hi aage jayega.',
+      unavailable: (name, price, unit) => 'Maaf kijiye ji, ' + name + ' abhi stock mein nahi hai. ' + unit + ' pack ka listed daam ' + price + ' hai. Koi aur samaan chahiye toh batayein.',
+    },
+    hi: {
+      missing: 'जी, कौन-सा सामान देखूँ? नाम बताइए, जैसे चावल या तेल।',
+      not_found: 'यह सामान हमारी सूची में नहीं मिला। कोई दूसरा नाम बताइए या /products भेजिए।',
+      ambiguous: 'जी, इनमें से कौन-सा चाहिए? ',
+      available: (name, price, unit) => name + ' स्टॉक में है। ' + unit + ' पैक का दाम ' + price + ' है। कितनी मात्रा चाहिए? मात्रा बताइए, पुष्टि के लिए मैं कीमत भेजूँगा।',
+      unavailable: (name, price, unit) => 'माफ़ कीजिए, ' + name + ' अभी स्टॉक में नहीं है। ' + unit + ' पैक का सूची में दाम ' + price + ' है। कोई और सामान चाहिए तो बताइए।',
+    },
+    bn: {
+      missing: 'কোন পণ্যের স্টক দেখব? চাল বা তেলের মতো একটি নাম বলুন।',
+      not_found: 'পণ্যটি তালিকায় পেলাম না। অন্য নাম বলুন অথবা /products পাঠান।',
+      ambiguous: 'এর মধ্যে কোনটি চান? ',
+      available: (name, price, unit) => name + ' স্টকে আছে। ' + unit + ' প্যাকের দাম ' + price + '। কতটা চান? পরিমাণ বললে নিশ্চিত করার জন্য দাম পাঠাব।',
+      unavailable: (name, price, unit) => 'দুঃখিত, ' + name + ' এখন স্টকে নেই। ' + unit + ' প্যাকের তালিকাভুক্ত দাম ' + price + '। অন্য কিছু চাইলে বলুন।',
+    },
+  }[lang] || null;
+  if (!labels) return buildStockInquiryReply(result, product, 'en');
+  if (result.stockMatch === 'ambiguous') {
+    return labels.ambiguous + result.items.map((p) => p.name + (p.unit ? ' (' + p.unit + ')' : '')).join(', ') + '?';
+  }
+  if (!product) return labels[result.stockMatch === 'missing' ? 'missing' : 'not_found'];
+  const render = product.availableStock > 0 ? labels.available : labels.unavailable;
+  return render(product.name, fmtINR(product.sellingPrice), product.unit || 'unit');
+}
+
 function buildQuotationKeyboard(orderId) {
   return {
     inline_keyboard: [
@@ -917,7 +957,7 @@ export function createTelegramBot({
 
       let parsed;
       try {
-        parsed = await activeParse(text);
+        parsed = await activeParse(text, { context: isPrivateSender ? context : {} });
       } catch (error) {
         if (!isPrivateSender || !['INCOMPLETE_AI_OUTPUT','MALFORMED_AI_OUTPUT','AI_NOT_CONFIGURED','NOT_CONFIGURED','UNSUPPORTED_PROVIDER','TIMEOUT','NETWORK_ERROR','PROVIDER_HTTP_ERROR'].includes(error?.code)) throw error;
         return await runConversation(false, language === 'en' ? context.language || language : language);
@@ -929,6 +969,27 @@ export function createTelegramBot({
         await remember('catalog', responseLanguage);
         await sendReply(chatId, buildCatalogMessage(catalog, responseLanguage), messageId);
         return { status: 'catalog_sent' };
+      }
+
+      if (parsed.intent === 'stock_inquiry') {
+        if (!isPrivateSender) {
+          await sendReply(chatId, shopHelpReply('private_status', responseLanguage), messageId);
+          return { status: 'private_status_only' };
+        }
+        const candidate = parsed.stockMatch === 'found' ? parsed.items?.[0] : null;
+        const rows = candidate ? await lookupProducts([{ name: candidate.name }]) : [];
+        const exact = rows.flatMap((row) => row.status === 'found' ? row.matches || [] : [])
+          .filter((product) => product.name === candidate?.name &&
+            (!candidate.productId || product.productId === candidate.productId) &&
+            Number.isFinite(product.availableStock) && Number.isFinite(product.sellingPrice) && product.sellingPrice >= 0);
+        const product = exact.length === 1 ? exact[0] : null;
+        if (product?.availableStock > 0) {
+          await remember('product', responseLanguage, product.name);
+        } else {
+          await remember('help', responseLanguage);
+        }
+        await sendReply(chatId, buildStockInquiryReply(parsed, product, responseLanguage), messageId);
+        return { status: 'stock_inquiry_sent' };
       }
 
       if (parsed.intent === 'price_inquiry') {

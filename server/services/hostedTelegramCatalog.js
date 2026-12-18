@@ -54,8 +54,26 @@ const safeMessages = {
   bn: 'পণ্যের নাম আর পরিমাণ পাঠান, যেমন “২ কেজি চাল”। তালিকা দেখতে /products লিখুন।',
 };
 
+const stockSuffix = /^(?:(?<item>[\p{L}\p{M}\p{N} -]{1,90}?)\s+)?(?<question>hai kya|h kya|he kya|available hai(?: kya)?|stock (?:mein|me) hai(?: kya)?|mile(?:ga|gi)(?: kya)?|है क्या|मिलेगा क्या|मिलेगी क्या|स्टॉक में है|আছে কি|আছে নাকি|পাওয়া যাবে কি)\??$/iu;
+const stockEnglish = /^(?:do you have|is there)\s+([\p{L}\p{M}\p{N} -]{1,90})\??$|^is\s+([\p{L}\p{M}\p{N} -]{1,90})\s+(?:in stock|available)\??$/iu;
+const affirmative = /^(?:haan|han|haa|hā̃|yes|ji|ok(?:ay)?|हाँ|हां|जी|হ্যাঁ|জি)[,\s]+/u;
+const contextQuantity = new RegExp('^(\\d{1,3}(?:\\.\\d{1,3})?)(?:\\s*(' + unitWords + '))?$', 'u');
+
+function stockQuestion(text, language) {
+  // The leading typo is accepted only if the entire remaining line is a stock question.
+  // Commands like /start, /products, and /status are not interpreted as product names.
+  const clean = text.replace(/^[\\/]\s*/u, '');
+  const local = stockSuffix.exec(clean);
+  if (local) {
+    const queryLanguage = language === 'en' && /^[a-z ]+$/iu.test(local.groups.question) ? 'hinglish' : language;
+    return { term: local.groups.item?.trim() || '', language: queryLanguage };
+  }
+  const en = stockEnglish.exec(clean);
+  return en ? { term: (en[1] || en[2]).trim(), language } : null;
+}
+
 export function createHostedCatalogParser({ listCatalog = listActiveCatalog } = {}) {
-  return async (input) => {
+  return async (input, { context = {} } = {}) => {
     const text = normalize(input);
     const language = shopLanguage(input, buySuffix.test(text) && /\b(?:dena|dijiye|chahiye|bhej|bhejo|de do)\b/u.test(text) ? 'hinglish' : undefined);
     const empty = { items: [], notes: '', language };
@@ -69,6 +87,32 @@ export function createHostedCatalogParser({ listCatalog = listActiveCatalog } = 
     const catalog = await listCatalog();
     const matches = (term) => catalog.filter((p) => [p.name, ...(p.aliases || []), ...(knownWords[p.name] || [])]
       .some((name) => normalize(name) === term));
+
+    const stock = stockQuestion(text, language);
+    if (stock) {
+      const found = stock.term ? matches(stock.term) : [];
+      return {
+        ...empty, language: stock.language, intent: 'stock_inquiry',
+        stockMatch: !stock.term ? 'missing' : found.length === 1 ? 'found' : found.length ? 'ambiguous' : 'not_found',
+        items: found.slice(0, 4).map((p) => ({ name: p.name, productId: p.productId, unit: p.unit })),
+      };
+    }
+
+    const affirmativeOrder = affirmative.test(text);
+    const requestQuantity = text.replace(/[!?.]+$/u, '').replace(affirmative, '').trim();
+    const explicitlyOrdering = buySuffix.test(requestQuantity);
+    const followUp = contextQuantity.exec(requestQuantity.replace(buySuffix, '').trim());
+    if (followUp && (affirmativeOrder || explicitlyOrdering || followUp[2])) {
+      const preferred = context.language && language === 'en' ? context.language : language;
+      // Only an earlier exact product offered in this customer's chat can be reused.
+      const sameProduct = context.topic === 'product'
+        ? catalog.filter((p) => p.name === context.product) : [];
+      if (sameProduct.length !== 1 || Number(followUp[1]) <= 0) {
+        return { ...clarify, language: preferred, clarificationQuestion: safeMessages[preferred] || safeMessages.en };
+      }
+      return { ...empty, language: preferred, intent: 'create_order',
+        items: [{ name: sameProduct[0].name, quantity: followUp[1], unit: unitAliases.get(followUp[2]) || '' }] };
+    }
     const price = /^(?:price of|how much is)\s+([\p{L}\p{M}\p{N} -]{1,90})\??$|^([\p{L}\p{M}\p{N} -]{1,90})\s+(?:ka price|ka rate|price|rate|available|available hai|का दाम|की कीमत|दाम|कीमत|দাম|আছে)\??$/iu.exec(text);
     if (price) {
       const found = matches((price[1] || price[2]).trim());
