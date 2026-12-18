@@ -23,18 +23,18 @@ import { getCustomerLedger, recordManualLedgerEntry } from './server/services/bo
 import { createHostedAccess, getHostedDemoDatabase } from './server/services/hostedAccess.js';
 import { createHostedTelegramWebhook } from './server/services/hostedTelegramWebhook.js';
 import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
-import { getHostedShopDatabase, createOwnerDemandNotifier } from './server/services/hostedShopRuntime.js';
+import { createOwnerDemandNotifier } from './server/services/hostedShopRuntime.js';
 import { ownerTelegramConfig, createOwnerTelegramWebhook } from './server/services/ownerTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
-const publicDemo = hostedDemo && process.env.PUBLIC_DEMO_MODE === '1';
-const privateShop = hostedDemo && process.env.KHATABOOK_PRODUCTION_MODE === '1';
-if (privateShop && publicDemo) throw new Error('A real shop cannot run in the public sample workspace.');
+const publicDemo = hostedDemo;
+const privateShop = false;
 // Hosted production uses only provider environment variables, never local .env files.
 if (!hostedDemo) await import('./server/env.js');
 
-const hostedAccess = hostedDemo ? createHostedAccess() : null;
-const hostedDatabase = hostedDemo ? (privateShop ? getHostedShopDatabase() : getHostedDemoDatabase()) : null;
+const hostedEnvironment = { ...process.env, PUBLIC_DEMO_MODE: '1' };
+const hostedAccess = hostedDemo ? createHostedAccess({ env: hostedEnvironment }) : null;
+const hostedDatabase = hostedDemo ? getHostedDemoDatabase(hostedEnvironment) : null;
 const app = express();
 const port = Number(process.env.PORT || 5000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.');
