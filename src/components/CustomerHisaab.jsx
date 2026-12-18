@@ -4,7 +4,6 @@ import { fmtINR } from '../data/initialKhata';
 import { formatIndiaDateTime } from '../utils/businessTime';
 import { telegramHandle } from '../utils/customerContact';
 
-import { WorkspaceNotice } from './Modals';
 
 export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWorkspace, privateShop = false }) {
   const [inlineType, setInlineType] = useState(null);
@@ -130,7 +129,6 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
               Cancel
             </button>
           </div>
-          {sampleWorkspace && <WorkspaceNotice />}
           <div className="inline-entry-fields">
             <div className="field">
               <label className="sr-only" htmlFor="inline-amount">

@@ -174,7 +174,12 @@ test('private production dashboard serves built UI and keeps its test data isola
     });
     const dummy = { name: 'Sample Shopper', phone: '0000000002' };
     assert.equal((await postPublic('/api/customers', dummy, 'https://outside.example')).status, 403);
-    assert.equal((await postPublic('/api/customers', { ...dummy, phone: '1234567890' })).status, 400);
+    assert.equal((await postPublic('/api/customers', { ...dummy, phone: '123456789' })).status, 400);
+    const added = await postPublic('/api/customers', { ...dummy, phone: '1234567890' });
+    assert.equal(added.status, 201);
+    const saved = (await added.json()).customer;
+    assert.equal(saved.phone, '1234567890');
+    assert.ok((await (await open('/api/dashboard')).json()).customers.some((customer) => customer.id === saved.id && customer.phone === saved.phone));
     assert.equal((await postPublic('/api/customers', dummy)).status, 201);
     const reminder = await postPublic('/api/customers/demo-customer/telegram-reminder', { message: 'Synthetic only' });
     assert.equal(reminder.status, 503);

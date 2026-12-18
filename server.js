@@ -116,9 +116,6 @@ app.post('/api/customers', async (req, res, next) => {
     const { name, phone, opening = 0, openingType = 'udhaar' } = req.body;
     if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ message: 'Customer name is required.' });
     if (typeof phone !== 'string' || !/^\d{10}$/.test(phone.trim())) return res.status(400).json({ message: 'Enter a mobile number with exactly 10 digits.' });
-    if (publicDemo && !/^0000000\d{3}$/.test(phone.trim())) {
-      return res.status(400).json({ message: 'Enter a sample mobile number, such as 0000000002.' });
-    }
     if (!['udhaar', 'jama'].includes(openingType)) return res.status(400).json({ message: 'Invalid opening balance type.' });
     const amount = Math.max(0, Number(opening) || 0);
     const now = new Date(); const ts = txTimestamp(now);
