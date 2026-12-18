@@ -120,7 +120,8 @@ test('private production dashboard serves built UI and keeps its test data isola
     assert.equal((await get('/api/memory/session', { Authorization: auth })).status, 503);
 
     const dashboard = await (await get('/api/dashboard', { Authorization: auth })).json();
-    assert.equal(dashboard.shop.shopName, 'Khatabook Demo Shop');
+    assert.equal(dashboard.shop.shopName, 'Sharma Kirana Store');
+    assert.equal(dashboard.shop.ownerName, 'Ramesh');
     assert.equal(dashboard.shop.upi, '');
     assert.deepEqual(dashboard.customers, []);
 
@@ -163,6 +164,7 @@ test('private production dashboard serves built UI and keeps its test data isola
     assert.equal(shared.demoMode, 'public');
     assert.equal(shared.customers.length, 1);
     assert.equal(shared.customers[0].id, 'demo-customer');
+    assert.equal(shared.customers[0].name, 'Walk-in Customer');
     assert.notEqual(shared.customers[0].name, 'Synthetic Demo Customer');
     assert.equal((await open('/api/memory/session')).status, 503);
 

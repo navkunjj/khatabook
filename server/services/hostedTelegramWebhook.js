@@ -5,7 +5,7 @@ import { listActiveCatalog } from './inventory.js';
 import { setOrderStatusNotifier } from '../orders.js';
 
 const SYNTHETIC_CHAT_ID = '9007199254740990'; // Outside Telegram's current 52-bit chat ID range.
-const SYNTHETIC_NAME = 'Demo Telegram Customer';
+const SYNTHETIC_NAME = 'Telegram Customer';
 const CHAT_ID = /^[1-9]\d{0,15}$/;
 const SECRET = /^[A-Za-z0-9_-]{32,256}$/;
 const TOKEN = /^\d+:[A-Za-z0-9_-]{20,100}$/;
@@ -84,9 +84,19 @@ export function stripHostedTelegramFields(input) {
   if (input === null || typeof input !== 'object') return input;
   if (typeof input.toObject === 'function') return stripHostedTelegramFields(input.toObject());
   if (input instanceof Date || typeof input.toJSON === 'function') return input;
+  const walkInSeed = input.id === 'demo-customer';
+  const telegramSeed = input.telegramChatId === SYNTHETIC_CHAT_ID ||
+    input.telegram?.chatId === SYNTHETIC_CHAT_ID;
   return Object.fromEntries(Object.entries(input)
     .filter(([key]) => !/^telegram/i.test(key))
-    .map(([key, value]) => [key, stripHostedTelegramFields(value)]));
+    .map(([key, value]) => {
+      if (walkInSeed && key === 'name' && value === 'Demo Customer') return [key, 'Walk-in Customer'];
+      if (walkInSeed && key === 'lastTx' && value === 'Synthetic demo account') return [key, 'Sample account opened'];
+      if (telegramSeed && (key === 'name' || key === 'customerName') && value === 'Demo Telegram Customer') {
+        return [key, SYNTHETIC_NAME];
+      }
+      return [key, stripHostedTelegramFields(value)];
+    }));
 }
 
 export function createHostedTelegramWebhook({

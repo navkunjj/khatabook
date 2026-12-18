@@ -20,6 +20,9 @@ export function OverviewView({
   onOpenEntryWithType,
   onNavigate,
   inventorySummary,
+  ledgerReady,
+  ordersReady,
+  inventoryReady,
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = customers.filter(
@@ -32,47 +35,25 @@ export function OverviewView({
   return (
     <section className="view-pane shop-workspace" aria-label="Shop overview">
       <DashboardSummary customers={customers} transactions={allTransactions} orders={orders}
-        counts={orderCounts} onNavigate={onNavigate} />
-
-      {(inventorySummary?.lowStockCount > 0 || inventorySummary?.outOfStockCount > 0) && (
-        <div className="inv-alert-banner" role="status">
-          <span>
-            Inventory alert: {inventorySummary.outOfStockCount} out-of-stock and{' '}
-            {inventorySummary.lowStockCount} low-stock product
-            {inventorySummary.lowStockCount === 1 ? '' : 's'}.
-          </span>
-          <button className="link-btn" type="button" onClick={() => onNavigate('inventory')}>
-            Manage Inventory
-          </button>
-        </div>
-      )}
-
-      <div className="quick-bar" role="group" aria-label="Quick actions">
-        <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
-          <UserPlusIcon />
-          <span>Add Customer</span>
-        </button>
-        <button
-          className="quick-btn quick-btn--out"
-          type="button"
-          onClick={() => onOpenEntryWithType('udhaar')}
-        >
-          <ArrowUpIcon />
-          <span>Give Udhaar</span>
-        </button>
-        <button
-          className="quick-btn quick-btn--in"
-          type="button"
-          onClick={() => onOpenEntryWithType('jama')}
-        >
-          <ArrowDownIcon />
-          <span>Receive Payment</span>
-        </button>
-        <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
-          <ChatIcon />
-          <span>Telegram Reminder</span>
-        </button>
-      </div>
+        counts={orderCounts} onNavigate={onNavigate} inventorySummary={inventorySummary}
+        ledgerReady={ledgerReady} ordersReady={ordersReady} inventoryReady={inventoryReady}
+        actions={(
+          <div className="quick-bar" role="group" aria-label="Quick actions">
+            <button className="quick-btn quick-btn--in" type="button" onClick={() => onOpenEntryWithType('jama')}>
+              <ArrowDownIcon /><span>Receive Payment</span>
+            </button>
+            <button className="quick-btn quick-btn--out" type="button" onClick={() => onOpenEntryWithType('udhaar')}>
+              <ArrowUpIcon /><span>Give Udhaar</span>
+            </button>
+            <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
+              <UserPlusIcon /><span>Add Customer</span>
+            </button>
+            <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
+              <ChatIcon /><span>Telegram Reminder</span>
+            </button>
+          </div>
+        )}
+      />
 
       <div className="khata-grid">
         <div className="khata-left">

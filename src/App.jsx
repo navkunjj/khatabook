@@ -17,7 +17,10 @@ import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
 
 export default function App() {
   const [shop, setShop] = useState(INITIAL_SHOP);
-  const [publicDemo, setPublicDemo] = useState(false);
+  const [sampleWorkspace, setSampleWorkspace] = useState(false);
+  const [ledgerReady, setLedgerReady] = useState(false);
+  const [ordersReady, setOrdersReady] = useState(false);
+  const [inventoryReady, setInventoryReady] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [activeView, setActiveView] = useState('overview');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
@@ -105,12 +108,13 @@ export default function App() {
       .getDashboard()
       .then(({ shop: savedShop, customers: savedCustomers, demoMode }) => {
         if (!active) return;
-        setPublicDemo(demoMode === 'public');
+        setSampleWorkspace(demoMode === 'public');
+        setLedgerReady(true);
         setShop(savedShop);
         setCustomers(savedCustomers);
         setSelectedCustomerId(savedCustomers[0]?.id || '');
       })
-      .catch((error) => active && setSyncMessage(error.message || 'Could not connect to MongoDB.'))
+      .catch((error) => active && setSyncMessage(error.message || 'Ledger unavailable. Try refreshing.'))
       .finally(() => active && setIsLoading(false));
 
     ordersApi
@@ -118,7 +122,7 @@ export default function App() {
       .then(({ orders: savedOrders, counts }) => {
         if (!active) return;
         setOrders(savedOrders || []);
-        if (counts) setOrderCounts(counts);
+        if (counts) { setOrderCounts(counts); setOrdersReady(true); }
       })
       .catch(() => {})
       .finally(() => active && setOrdersLoading(false));
@@ -128,7 +132,7 @@ export default function App() {
       .then(({ products: savedProducts, summary, categories }) => {
         if (!active) return;
         setProducts(savedProducts || []);
-        if (summary) setInventorySummary(summary);
+        if (summary) { setInventorySummary(summary); setInventoryReady(true); }
         if (categories) setProductCategories(categories);
       })
       .catch(() => {})
@@ -144,21 +148,21 @@ export default function App() {
         .list({ status: 'all' })
         .then(({ orders: savedOrders, counts }) => {
           setOrders(savedOrders || []);
-          if (counts) setOrderCounts(counts);
+          if (counts) { setOrderCounts(counts); setOrdersReady(true); }
         })
         .catch(() => {});
       productsApi
         .list({ status: 'all' })
         .then(({ products: savedProducts, summary, categories }) => {
           setProducts(savedProducts || []);
-          if (summary) setInventorySummary(summary);
+          if (summary) { setInventorySummary(summary); setInventoryReady(true); }
           if (categories) setProductCategories(categories);
         })
         .catch(() => {});
       khataApi
         .getDashboard()
         .then(({ customers: savedCustomers }) => {
-          if (Array.isArray(savedCustomers)) setCustomers(savedCustomers);
+          if (Array.isArray(savedCustomers)) { setCustomers(savedCustomers); setLedgerReady(true); }
         })
         .catch(() => {});
     }, 10000);
@@ -240,7 +244,7 @@ export default function App() {
     try {
       const { orders: savedOrders, counts } = await ordersApi.list({ status: 'all' });
       setOrders(savedOrders || []);
-      if (counts) setOrderCounts(counts);
+      if (counts) { setOrderCounts(counts); setOrdersReady(true); }
     } catch (error) {
       showSyncMessage(error.message || 'Could not refresh order requests.');
     } finally {
@@ -270,7 +274,7 @@ export default function App() {
     try {
       const { products: savedProducts, summary, categories } = await productsApi.list({ status: 'all' });
       setProducts(savedProducts || []);
-      if (summary) setInventorySummary(summary);
+      if (summary) { setInventorySummary(summary); setInventoryReady(true); }
       if (categories) setProductCategories(categories);
     } catch (error) {
       showSyncMessage(error.message || 'Could not refresh inventory.');
@@ -349,7 +353,7 @@ export default function App() {
       setOrders((prev) => prev.map((order) => order.orderId === orderId ? updated : order));
       void ordersApi.list({ status: 'all' }).then(({ orders: next, counts }) => {
         setOrders(next || []);
-        if (counts) setOrderCounts(counts);
+        if (counts) { setOrderCounts(counts); setOrdersReady(true); }
       }).catch(() => {});
       void refreshProducts();
       if (updated.settlement?.synced && ['complete', 'payment'].includes(action)) {
@@ -425,14 +429,15 @@ export default function App() {
             onOpenEntryModal={() => setEntryModalState({ open: true, type: 'udhaar' })}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            syncMessage={syncMessage}
+            ledgerReady={ledgerReady}
+            isLoading={isLoading}
           />
 
           <main className="main-content" id="main-content">
-            {publicDemo && (
-              <div className="sync-banner" role="status">
-                Public buildathon demo · Changes are shared and reset on redeploy. Use sample names and dummy numbers like 0000000002. Don’t enter real customer or payment details.
-              </div>
+            {sampleWorkspace && (
+              <p className="workspace-notice" role="note"><strong>Shared sample workspace.</strong>
+                Use sample details only. Changes are visible to others and may reset.
+              </p>
             )}
             {isLoading && <div className="sync-banner" role="status">Loading your khata…</div>}
             {!isLoading && syncMessage && <div className="sync-banner" role="status">{syncMessage}</div>}
@@ -452,6 +457,9 @@ export default function App() {
                 onOpenEntryWithType={(type) => setEntryModalState({ open: true, type })}
                 onNavigate={handleSelectView}
                 inventorySummary={inventorySummary}
+                ledgerReady={ledgerReady}
+                ordersReady={ordersReady}
+                inventoryReady={inventoryReady}
               />
             )}
 

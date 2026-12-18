@@ -133,11 +133,11 @@ export function createHostedAccess({ env = process.env } = {}) {
         // Keep a bounded amount of anonymous demo data per process, independent of
         // caller-supplied IP headers. Reads still work when the budget is spent.
         if (totalWrites >= 500) {
-          return res.status(429).json({ code: 'DEMO_WRITE_BUDGET', message: 'This run of the public demo has reached its change limit. You can still explore it.' });
+          return res.status(429).json({ code: 'DEMO_WRITE_BUDGET', message: 'The Buildathon workspace has reached its change limit. You can still explore it.' });
         }
         if (writesInWindow >= 120) {
           res.set('Retry-After', String(Math.max(1, Math.ceil((writeWindowStart + 60 * 60 * 1000 - now) / 1000))));
-          return res.status(429).json({ code: 'DEMO_RATE_LIMIT', message: 'Too many changes to the shared demo. Try again later.' });
+          return res.status(429).json({ code: 'DEMO_RATE_LIMIT', message: 'Too many changes to the shared Buildathon workspace. Try again later.' });
         }
         writesInWindow += 1;
         totalWrites += 1;

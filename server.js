@@ -42,7 +42,7 @@ if (hostedDemo && !existsSync(indexPath)) {
 const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : {});
 const hostedTelegram = publicDemo ? createHostedTelegramWebhook() : null;
 const initialShop = hostedDemo
-  ? { ...INITIAL_SHOP, shopName: 'Khatabook Demo Shop', ownerName: 'Demo Operator', city: '', upi: '' }
+  ? { ...INITIAL_SHOP, shopName: 'Sharma Kirana Store', ownerName: 'Ramesh', city: '', upi: '' }
   : INITIAL_SHOP;
 
 app.disable('x-powered-by');
@@ -82,14 +82,18 @@ async function ensureSeedData() {
   await ensureStarterCatalog({ shopKey: 'primary' });
   if (publicDemo) {
     await Customer.updateOne({ id: 'demo-customer' }, { $setOnInsert: {
-      id: 'demo-customer', name: 'Demo Customer', phone: '0000000001',
-      balance: 0, lastTx: 'Synthetic demo account', history: [],
+      id: 'demo-customer', name: 'Walk-in Customer', phone: '0000000001',
+      balance: 0, lastTx: 'Sample account opened', history: [],
     } }, { upsert: true });
   }
 }
 async function dashboard(res) {
   const [shop, customers] = await Promise.all([Shop.findOne({ key: 'primary' }).lean(), Customer.find().lean()]);
-  res.json({ shop: { ...initialShop, ...shop }, customers, ...(publicDemo ? { demoMode: 'public' } : {}) });
+  const visibleShop = { ...initialShop, ...shop };
+  // Present the replacement copy without migrating older synthetic seed rows.
+  if (hostedDemo && visibleShop.shopName === 'Khatabook Demo Shop') visibleShop.shopName = initialShop.shopName;
+  if (hostedDemo && visibleShop.ownerName === 'Demo Operator') visibleShop.ownerName = initialShop.ownerName;
+  res.json({ shop: visibleShop, customers, ...(publicDemo ? { demoMode: 'public' } : {}) });
 }
 
 
@@ -99,7 +103,7 @@ app.post('/api/customers', async (req, res, next) => {
     const { name, phone, opening = 0, openingType = 'udhaar' } = req.body;
     if (!name?.trim() || !phone?.trim()) return res.status(400).json({ message: 'Customer name and mobile number are required.' });
     if (publicDemo && !/^0000000\d{3}$/.test(phone.trim())) {
-      return res.status(400).json({ message: 'Use a dummy number such as 0000000002 in this public demo.' });
+      return res.status(400).json({ message: 'Use a sample number such as 0000000002 in the Buildathon workspace.' });
     }
     if (!['udhaar', 'jama'].includes(openingType)) return res.status(400).json({ message: 'Invalid opening balance type.' });
     const amount = Math.max(0, Number(opening) || 0);
@@ -135,7 +139,7 @@ app.post('/api/customers/:id/entries', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.put('/api/shop', async (req, res, next) => {
-  if (publicDemo) return res.status(403).json({ message: 'Shop settings cannot be changed in the public demo.' });
+  if (publicDemo) return res.status(403).json({ message: 'Shop settings are read-only in the Buildathon workspace.' });
   try {
     const { shopName, ownerName, city = '', upi = '', reminderLanguage = 'hinglish', reminderTone = 'polite', reminderLength = 'standard' } = req.body;
     if (!shopName?.trim() || !ownerName?.trim()) return res.status(400).json({ message: 'Shop and shopkeeper names are required.' });
@@ -157,7 +161,7 @@ app.put('/api/shop', async (req, res, next) => {
 if (hostedDemo) {
   app.use('/api/memory', (_req, res) => res.status(503).json({
     code: 'DEMO_INTEGRATION_DISABLED',
-    message: 'External memory is disabled in the hosted demo.',
+    message: 'External memory is unavailable in the Buildathon workspace.',
   }));
 }
 
@@ -193,13 +197,13 @@ if (publicDemo) {
     const { customerPhone, source } = req.body || {};
     if ((customerPhone && (typeof customerPhone !== 'string' || !/^0000000\d{3}$/.test(customerPhone.trim()))) ||
         source === 'telegram' || Object.keys(req.body || {}).some((key) => /^telegram/i.test(key))) {
-      return res.status(400).json({ message: 'Use a synthetic customer and dummy phone only. Telegram orders must come from the configured demo bot.' });
+      return res.status(400).json({ message: 'Use a sample customer and sample phone number. Telegram orders must come from the connected bot.' });
     }
     return next();
   });
   app.post('/api/customers/:id/telegram-reminder', (_req, res) => res.status(503).json({
     code: 'DEMO_INTEGRATION_DISABLED',
-    message: 'Telegram reminders are disabled in this public demo.',
+    message: 'Telegram reminders are unavailable in the Buildathon workspace.',
   }));
 }
 
