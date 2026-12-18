@@ -222,11 +222,10 @@ export default function App() {
       const { customer } = await khataApi.createCustomer(customerData);
       setCustomers((prev) => [customer, ...prev]);
       setSelectedCustomerId(customer.id);
-      showSyncMessage('Customer saved to MongoDB');
+      showSyncMessage('Customer saved.');
       return { ok: true };
     } catch (error) {
-      showSyncMessage(error.message || 'Could not save customer.');
-      return { ok: false, message: error.message || 'Could not save customer.' };
+      return { ok: false, message: error.status ? error.message : 'Could not save the customer. Check your connection and try again.' };
     }
   }
 

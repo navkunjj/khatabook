@@ -72,6 +72,12 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
       phoneRef.current?.focus();
       return;
     }
+    if (sampleWorkspace && !/^0000000\d{3}$/.test(cleanPhone)) {
+      setError('Enter a sample mobile number, such as 0000000002.');
+      phoneRef.current?.focus();
+      return;
+    }
+    setError('');
     const result = await onCreateCustomer({
       name: cleanName,
       phone: cleanPhone,
@@ -126,12 +132,12 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
                 ref={phoneRef}
                 id="new-cust-phone"
                 type="tel"
-                placeholder="10-digit mobile number"
+                placeholder={sampleWorkspace ? '0000000002' : '10-digit mobile number'}
                 inputMode="numeric"
                 maxLength={10}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                aria-invalid={error && !/^\d{10}$/.test(phone.trim()) ? 'true' : undefined}
+                aria-invalid={error && (!/^\d{10}$/.test(phone.trim()) || (sampleWorkspace && !/^0000000\d{3}$/.test(phone.trim()))) ? 'true' : undefined}
                 required
               />
             </div>

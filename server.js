@@ -117,7 +117,7 @@ app.post('/api/customers', async (req, res, next) => {
     if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ message: 'Customer name is required.' });
     if (typeof phone !== 'string' || !/^\d{10}$/.test(phone.trim())) return res.status(400).json({ message: 'Enter a mobile number with exactly 10 digits.' });
     if (publicDemo && !/^0000000\d{3}$/.test(phone.trim())) {
-      return res.status(400).json({ message: 'Use a sample number such as 0000000002 in the Buildathon workspace.' });
+      return res.status(400).json({ message: 'Enter a sample mobile number, such as 0000000002.' });
     }
     if (!['udhaar', 'jama'].includes(openingType)) return res.status(400).json({ message: 'Invalid opening balance type.' });
     const amount = Math.max(0, Number(opening) || 0);
@@ -153,7 +153,7 @@ app.post('/api/customers/:id/entries', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.put('/api/shop', async (req, res, next) => {
-  if (publicDemo) return res.status(403).json({ message: 'Shop settings are read-only in the Buildathon workspace.' });
+  if (publicDemo) return res.status(403).json({ message: 'Shop settings are read-only in this workspace.' });
   try {
     const { shopName, ownerName, city = '', upi = '', reminderLanguage = 'hinglish', reminderTone = 'polite', reminderLength = 'standard' } = req.body;
     if (!shopName?.trim() || !ownerName?.trim()) return res.status(400).json({ message: 'Shop and shopkeeper names are required.' });
@@ -175,7 +175,7 @@ app.put('/api/shop', async (req, res, next) => {
 if (hostedDemo) {
   app.use('/api/memory', (_req, res) => res.status(503).json({
     code: 'DEMO_INTEGRATION_DISABLED',
-    message: publicDemo ? 'External memory is unavailable in the Buildathon workspace.' : 'External memory is disabled on this dashboard.',
+    message: publicDemo ? 'External memory is unavailable in this workspace.' : 'External memory is disabled on this dashboard.',
   }));
 }
 
@@ -217,7 +217,7 @@ if (publicDemo) {
   });
   app.post('/api/customers/:id/telegram-reminder', (_req, res) => res.status(503).json({
     code: 'DEMO_INTEGRATION_DISABLED',
-    message: 'Telegram reminders are unavailable in the Buildathon workspace.',
+    message: 'Telegram reminders are unavailable in this workspace.',
   }));
 }
 
