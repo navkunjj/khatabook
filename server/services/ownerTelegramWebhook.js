@@ -44,6 +44,28 @@ export function ownerTelegramConfig(env = process.env, privateShop = false) {
   return { token, secret, ownerId };
 }
 
+export async function registerOwnerWebhook(config, publicDomain, fetchImpl = globalThis.fetch) {
+  if (!config || typeof publicDomain !== 'string' || !publicDomain.trim()) return { status: 'not_configured' };
+  const origin = publicDomain.trim().replace(/\/$/, '');
+  if (!/^(?:https:\/\/)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(origin)) return { status: 'not_configured' };
+  const hostname = origin.replace(/^https:\/\//i, '');
+  const root = 'https://api.telegram.org/bot' + config.token + '/';
+  const webhookUrl = `https://${hostname}/api/telegram/owner/webhook`;
+  try {
+    const infoResponse = await fetchImpl(root + 'getWebhookInfo', { signal: AbortSignal.timeout(5000) });
+    const info = await infoResponse.json();
+    if (!infoResponse.ok || !info.ok) return { status: 'failed' };
+    if (info.result?.url && info.result.url !== webhookUrl) return { status: 'existing_webhook' };
+    const response = await fetchImpl(root + 'setWebhook', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: webhookUrl, secret_token: config.secret, allowed_updates: ['message', 'callback_query'] }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const result = await response.json();
+    return { status: response.ok && result.ok === true ? 'registered' : 'failed' };
+  } catch { return { status: 'failed' }; }
+}
+
 export function ownerTelegramStore({ customers = Customer, drafts = OwnerTelegramDraft } = {}) {
   return {
     findCustomers(name) {

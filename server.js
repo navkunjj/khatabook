@@ -24,7 +24,7 @@ import { createHostedAccess, getHostedDemoDatabase } from './server/services/hos
 import { createHostedTelegramWebhook } from './server/services/hostedTelegramWebhook.js';
 import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
 import { createProductDemandService, createProductDemandRouter } from './server/services/productDemand.js';
-import { ownerTelegramConfig, createOwnerTelegramWebhook } from './server/services/ownerTelegramWebhook.js';
+import { ownerTelegramConfig, createOwnerTelegramWebhook, registerOwnerWebhook } from './server/services/ownerTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
 const publicDemo = hostedDemo;
@@ -58,7 +58,12 @@ const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
   onProductDemand: productDemand?.record,
   loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean(),
 }) : null;
-const ownerTelegram = ownerTelegramConfig(process.env, true);
+let ownerTelegram = null;
+try {
+  ownerTelegram = ownerTelegramConfig(process.env, true);
+} catch {
+  console.warn('Owner Telegram bot disabled: check the separate bot token, webhook secret and owner user ID.');
+}
 const initialShop = hostedDemo
   ? { ...INITIAL_SHOP, shopName: 'Sharma Kirana Store', ownerName: 'Ramesh', city: '', upi: '' }
   : INITIAL_SHOP;
@@ -264,7 +269,13 @@ mongoose
   .then(async () => {
     await ensureSeedData();
     hostedTelegram?.attachStatusNotifier();
-    const ready = () => console.log(`Khatabook ${privateShop ? 'private shop' : publicDemo ? 'public sample' : hostedDemo ? 'private sample' : 'API'} running on ${port}`);
+    const ready = () => {
+      console.log(`Khatabook ${privateShop ? 'private shop' : publicDemo ? 'public sample' : hostedDemo ? 'private sample' : 'API'} running on ${port}`);
+      if (hostedDemo && ownerTelegram) void registerOwnerWebhook(
+        ownerTelegram, process.env.OWNER_TELEGRAM_WEBHOOK_ORIGIN || process.env.APP_ORIGIN || process.env.RAILWAY_PUBLIC_DOMAIN,
+      )
+        .then(({ status }) => console.log('Owner Telegram webhook:', status));
+    };
     httpServer = hostedDemo ? app.listen(port, '0.0.0.0', ready) : app.listen(port, ready);
     if (!hostedDemo) telegramBot.start();
   })
