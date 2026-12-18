@@ -34,6 +34,19 @@ function fmtPrice(val) {
   return `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(val) || 0)}`;
 }
 
+function fmtStock(amount, unit) {
+  const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 }).format(Number(amount) || 0);
+  const label = String(unit || 'unit').trim();
+  return /^\d/u.test(label) ? `${number} × ${label}` : `${number} ${label}`;
+}
+
+function pricePerWeight(product) {
+  const match = /^\s*(\d+(?:\.\d+)?)?\s*(kg|g|gram|grams)\s*$/i.exec(product.unit || '');
+  if (!match) return `${fmtPrice(product.sellingPrice)} / ${product.unit}`;
+  const weight = Number(match[1] || 1) * (/^kg$/i.test(match[2]) ? 1 : 0.001);
+  return weight > 0 ? `${fmtPrice(Number(product.sellingPrice) / weight)} / kg` : `${fmtPrice(product.sellingPrice)} / ${product.unit}`;
+}
+
 function fmtDate(val) {
   if (!val) return '—';
   const d = new Date(val);
@@ -68,7 +81,7 @@ function useDialogSync(dialogRef, isOpen, onClose) {
   }, [dialogRef, onClose]);
 }
 
-function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct }) {
+function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDeleteProduct }) {
   const dlgRef = useRef(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Grains & Flour');
@@ -320,6 +333,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct }) {
         </div>
 
         <div className="modal-foot">
+          {editingProduct && <button className="link-btn inv-delete-btn" type="button" disabled={saving || editingProduct.reservedStock > 0} onClick={async () => { await onDeleteProduct(editingProduct.productId); onClose(); }}>Delete product</button>}
           <button className="btn btn--secondary" type="button" onClick={onClose}>
             Cancel
           </button>
@@ -347,10 +361,11 @@ export function InventoryView({
 }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [productSearch, setProductSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
 
-  const q = searchQuery.trim().toLowerCase();
+  const q = (productSearch || searchQuery).trim().toLowerCase();
   const filtered = products.filter((p) => {
     if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
     if (statusFilter === 'active' && !p.active) return false;
@@ -362,6 +377,9 @@ export function InventoryView({
       if (!hay.includes(q)) return false;
     }
     return true;
+  }).sort((a, b) => {
+    const rank = (p) => !p.active ? 3 : p.isOutOfStock ? 0 : p.isLowStock ? 1 : 2;
+    return rank(a) - rank(b) || a.name.localeCompare(b.name);
   });
 
   function openCreate() {
@@ -374,18 +392,12 @@ export function InventoryView({
     setModalOpen(true);
   }
 
-  const lowCount = summary?.lowStockCount || 0;
-  const outCount = summary?.outOfStockCount || 0;
-  const recent = summary?.recentlyUpdatedProducts?.[0];
-
   return (
     <section className="view-pane" aria-label="Inventory and products">
       <div className="page-head">
         <div>
           <h1 className="page-title">Inventory &amp; Products</h1>
-          <p className="page-sub">
-            Manage selling prices, stock units, and availability for Telegram order quotations
-          </p>
+          <p className="page-sub">See what is available to sell and which products need restocking.</p>
         </div>
         <div className="orders-head-actions">
           <button className="btn btn--secondary btn--sm" type="button" onClick={onRefresh}>
@@ -396,56 +408,6 @@ export function InventoryView({
           </button>
         </div>
       </div>
-
-      <div className="inv-summary-grid">
-        <div className="summary-card">
-          <div className="summary-label">Active Products</div>
-          <div className="summary-val num">{summary?.totalActiveProducts ?? 0}</div>
-          <div className="summary-sub">Out of {summary?.totalProducts ?? 0} listed</div>
-        </div>
-
-        <div className="summary-card">
-          <div className="summary-label">Total Stock</div>
-          <div className="summary-val num">{summary?.totalStock ?? 0}</div>
-          <div className="summary-sub num">
-            Available {summary?.totalAvailableStock ?? 0} · Reserved {summary?.totalReservedStock ?? 0}
-          </div>
-        </div>
-
-        <div className="summary-card">
-          <div className="summary-label">Low-Stock Products</div>
-          <div className={`summary-val num ${lowCount > 0 ? 'summary-val--out' : ''}`}>
-            {lowCount}
-          </div>
-          <div className="summary-sub">At or below threshold</div>
-        </div>
-
-        <div className="summary-card">
-          <div className="summary-label">Out of Stock</div>
-          <div className={`summary-val num ${outCount > 0 ? 'summary-val--out' : ''}`}>
-            {outCount}
-          </div>
-          <div className="summary-sub">
-            {recent ? `Updated: ${recent.name}` : 'No updates yet'}
-          </div>
-        </div>
-      </div>
-
-      {(lowCount > 0 || outCount > 0) && (
-        <div className="inv-alert-banner" role="status">
-          <span>
-            Stock alert: {outCount} out-of-stock and {lowCount} low-stock product
-            {lowCount === 1 ? '' : 's'} need restocking.
-          </span>
-          <button
-            className="link-btn"
-            type="button"
-            onClick={() => setStatusFilter(outCount > 0 ? 'out_of_stock' : 'low_stock')}
-          >
-            View alerts
-          </button>
-        </div>
-      )}
 
       <div className="orders-toolbar">
         <div className="seg-group orders-seg-group" role="group" aria-label="Filter products by status">
@@ -462,6 +424,9 @@ export function InventoryView({
           ))}
         </div>
 
+        <div className="inv-toolbar-controls">
+        <label className="sr-only" htmlFor="inventory-search">Search products</label>
+        <input id="inventory-search" className="inv-search" type="search" placeholder="Search products" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
         <div className="inv-category-wrap">
           <label className="sr-only" htmlFor="inv-category-filter">
             Filter by category
@@ -480,7 +445,10 @@ export function InventoryView({
             ))}
           </select>
         </div>
+        </div>
       </div>
+
+      <p className="inv-stock-explainer">Today's sales include completed orders (IST). Select a product to edit it.</p>
 
       <div className="card">
         {loading ? (
@@ -493,116 +461,24 @@ export function InventoryView({
               <thead>
                 <tr>
                   <th scope="col">Product</th>
-                  <th scope="col">Price / Unit</th>
-                  <th scope="col">Total</th>
-                  <th scope="col">Reserved</th>
-                  <th scope="col">Available</th>
-                  <th scope="col">Threshold</th>
-                  <th scope="col">Status</th>
-                  <th scope="col" className="col-right">
-                    Actions
-                  </th>
+                  <th scope="col">Price</th>
+                  <th scope="col">Available stock</th>
+                  <th scope="col">Sold today</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((p) => {
-                  const isBusy = busyId === p.productId;
-                  const statusClass = !p.active
-                    ? 'inv-badge--inactive'
-                    : p.isOutOfStock
-                    ? 'inv-badge--out'
-                    : p.isLowStock
-                    ? 'inv-badge--low'
-                    : 'inv-badge--ok';
-                  const statusLabel = !p.active
-                    ? 'Unavailable'
-                    : p.isOutOfStock
-                    ? 'Out of Stock'
-                    : p.isLowStock
-                    ? 'Low Stock'
-                    : 'In Stock';
-
                   return (
                     <tr key={p.productId}>
                       <td data-label="Product">
-                        <div className="order-cust-name">{p.name}</div>
-                        <div className="order-cust-meta">
-                          {p.category}
-                          {p.description ? ` · ${p.description}` : ''}
-                        </div>
-                        <div className="order-cust-meta num">Updated {fmtDate(p.updatedAt)}</div>
+                        <button type="button" className="link-btn inv-product-link" onClick={() => openEdit(p)}>{p.name}</button>
                       </td>
-                      <td data-label="Price / Unit" className="num">
-                        <strong>{fmtPrice(p.sellingPrice)}</strong> / {p.unit}
+                      <td data-label="Price" className="num"><strong>{pricePerWeight(p)}</strong></td>
+                      <td data-label="Available stock" className="num">
+                        <div className={`inv-available ${p.isOutOfStock ? 'inv-available--out' : p.isLowStock ? 'inv-available--low' : ''}`}>{fmtStock(p.availableStock, p.unit)}</div>
+                        {!p.active && <div className="inv-stock-caption">Disabled</div>}
                       </td>
-                      <td data-label="Total" className="num">
-                        {p.totalStock} {p.unit}
-                      </td>
-                      <td data-label="Reserved" className="num">
-                        {p.reservedStock} {p.unit}
-                      </td>
-                      <td data-label="Available" className="num">
-                        <strong>
-                          {p.availableStock} {p.unit}
-                        </strong>
-                      </td>
-                      <td data-label="Threshold" className="num">
-                        {p.lowStockThreshold} {p.unit}
-                      </td>
-                      <td data-label="Status">
-                        <span className={`inv-badge ${statusClass}`}>{statusLabel}</span>
-                      </td>
-                      <td className="col-right">
-                        <div className="order-actions">
-                          <button
-                            className="btn btn--secondary btn--sm"
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onAdjustStock(p.productId, 1)}
-                            title="Add 1 unit"
-                          >
-                            +1
-                          </button>
-                          <button
-                            className="btn btn--secondary btn--sm"
-                            type="button"
-                            disabled={isBusy || p.availableStock < 1}
-                            onClick={() => onAdjustStock(p.productId, -1)}
-                            title="Remove 1 unit"
-                          >
-                            -1
-                          </button>
-                          <button
-                            className="link-btn"
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => openEdit(p)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            className="link-btn"
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onToggleProduct(p.productId, !p.active)}
-                          >
-                            {p.active ? 'Disable' : 'Enable'}
-                          </button>
-                          <button
-                            className="link-btn inv-delete-btn"
-                            type="button"
-                            disabled={isBusy || p.reservedStock > 0}
-                            title={
-                              p.reservedStock > 0
-                                ? 'Cannot delete while stock is reserved'
-                                : 'Delete product'
-                            }
-                            onClick={() => onDeleteProduct(p.productId)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
+                      <td data-label="Sold today" className="num">{p.soldToday?.length ? p.soldToday.map((row, i) => <div key={i}>{fmtStock(row.quantity, row.unit || p.unit)}</div>) : '0'}</td>
                     </tr>
                   );
                 })}
@@ -627,6 +503,7 @@ export function InventoryView({
         editingProduct={editingProduct}
         onClose={() => setModalOpen(false)}
         onSaveProduct={onSaveProduct}
+        onDeleteProduct={onDeleteProduct}
       />
     </section>
   );

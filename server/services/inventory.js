@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { ALLOWED_UNITS, Product, serializeProduct } from '../models/Product.js';
+import { Order } from '../models/Order.js';
+import { indiaBusinessDate } from '../../src/utils/businessTime.js';
 import { STARTER_PRODUCTS } from './starterCatalog.js';
 
 const UNIT_ALIASES = new Map([
@@ -185,7 +187,22 @@ export async function listProducts({
   }
 
   const docs = await Product.find(query).sort({ updatedAt: -1, name: 1 }).lean();
-  const allSerialized = docs.map(serializeProduct);
+  const day = indiaBusinessDate(new Date());
+  const start = new Date(`${day}T00:00:00+05:30`);
+  const end = new Date(start.getTime() + 86400000);
+  const sales = await Order.aggregate([
+    { $match: { shopKey, status: 'completed', completedAt: { $gte: start, $lt: end } } },
+    { $unwind: '$items' },
+    { $match: { 'items.productId': { $ne: '' } } },
+    { $group: { _id: { productId: '$items.productId', unit: '$items.unit' }, quantity: { $sum: { $ifNull: ['$items.numericQuantity', { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } }] } } } },
+  ]);
+  const salesByProduct = new Map();
+  for (const row of sales) {
+    const id = row._id.productId;
+    if (!salesByProduct.has(id)) salesByProduct.set(id, []);
+    salesByProduct.get(id).push({ unit: row._id.unit, quantity: row.quantity });
+  }
+  const allSerialized = docs.map((doc) => ({ ...serializeProduct(doc), soldToday: salesByProduct.get(doc.productId) || [] }));
 
   const search = cleanStr(q, 80).toLowerCase();
   const filtered = allSerialized.filter((p) => {

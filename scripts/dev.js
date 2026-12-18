@@ -50,7 +50,7 @@ if (process.connected) process.once('disconnect', () => stop(0));
 
 const ca = process.allowedNodeEnvironmentFlags.has('--use-system-ca') ? ['--use-system-ca'] : [];
 console.log(`[dev] Starting Khatabook API on port ${apiPort} and the Vite frontend.`);
-launch('Backend', [...ca, join(root, 'server.js')], { ...process.env, PORT: String(apiPort) });
+launch('Backend', [...ca, '--watch', join(root, 'server.js')], { ...process.env, PORT: String(apiPort) });
 launch('Frontend', [vite, '--strictPort', ...process.argv.slice(2)], {
   ...process.env, KHATABOOK_DEV_API_PORT: String(apiPort),
 });
