@@ -3,6 +3,7 @@ import { INITIAL_SHOP } from './data/initialKhata';
 import { OPEN_ORDER_STATUSES } from './utils/dashboardTotals';
 import { khataApi, ordersApi, productsApi } from './api';
 import { Sidebar } from './components/Sidebar';
+import ProductDemandView from './components/ProductDemandView.jsx';
 import { Header } from './components/Header';
 import {
   CustomersView,
@@ -18,6 +19,7 @@ import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
 export default function App() {
   const [shop, setShop] = useState(INITIAL_SHOP);
   const [sampleWorkspace, setSampleWorkspace] = useState(false);
+  const [privateShop, setPrivateShop] = useState(false);
   const [ledgerReady, setLedgerReady] = useState(false);
   const [ordersReady, setOrdersReady] = useState(false);
   const [inventoryReady, setInventoryReady] = useState(false);
@@ -106,9 +108,10 @@ export default function App() {
     let active = true;
     khataApi
       .getDashboard()
-      .then(({ shop: savedShop, customers: savedCustomers, demoMode }) => {
+      .then(({ shop: savedShop, customers: savedCustomers, demoMode, privateShop: ownsPrivateShop }) => {
         if (!active) return;
         setSampleWorkspace(demoMode === 'public');
+        setPrivateShop(ownsPrivateShop === true);
         setLedgerReady(true);
         setShop(savedShop);
         setCustomers(savedCustomers);
@@ -414,6 +417,7 @@ export default function App() {
             (inventorySummary.lowStockCount || 0) + (inventorySummary.outOfStockCount || 0)
           }
           reminderCount={reminderCount}
+          privateShop={privateShop}
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
         />
@@ -453,6 +457,7 @@ export default function App() {
                 inventorySummary={inventorySummary}
                 ledgerReady={ledgerReady}
                 ordersReady={ordersReady}
+                privateShop={privateShop}
                 inventoryReady={inventoryReady}
                 sampleWorkspace={sampleWorkspace}
               />
@@ -462,6 +467,7 @@ export default function App() {
               <CustomersView
                 customers={customers}
                 filter={custFilter}
+                privateShop={privateShop}
                 onFilterChange={setCustFilter}
                 searchQuery={searchQuery}
                 onSelectCustomerHisaab={handleSelectCustomerHisaab}
@@ -510,14 +516,18 @@ export default function App() {
                 onCreateOrder={handleCreateOrder}
                 onTransitionOrder={handleTransitionOrder}
                 onInspectOrder={handleInspectOrder}
+                privateShop={privateShop}
                 customers={customers}
                 onViewCustomerHisaab={(customer) => { setSearchQuery(''); handleSelectCustomerHisaab(customer); }}
                 sampleWorkspace={sampleWorkspace}
               />
             )}
 
+            {privateShop && activeView === 'product-demand' && <ProductDemandView />}
+
             {activeView === 'reminders' && (
               <RemindersView
+                privateShop={privateShop}
                 customers={customers}
                 searchQuery={searchQuery}
                 onOpenReminder={handleOpenReminder}
@@ -551,6 +561,8 @@ export default function App() {
       <ReminderModal
         customer={reminderCustomer}
         shop={shop}
+        privateShop={privateShop}
+        onPreview={khataApi.previewTelegramReminder}
         onSend={(customerId, message) => khataApi.sendTelegramReminder(customerId, message)}
         onClose={() => setReminderCustomer(null)}
       />

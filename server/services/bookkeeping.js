@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Customer } from '../models/Customer.js';
 import { LedgerTransaction } from '../models/LedgerTransaction.js';
+import { formatIndiaDateTime, indiaBusinessDate } from '../../src/utils/businessTime.js';
 
 export function orderTotalPaise(order) {
   const paise = Math.round(Number(order.quotation?.totalAmount) * 100);
@@ -24,22 +25,25 @@ export function parseOrderPayment(body, totalPaise) {
   return amount;
 }
 
-export function parseOrderPaymentMethod(body, paidPaise, fallback = 'unknown') {
+export function parseOrderPaymentMethod(body, paidPaise, fallback = 'unknown', required = false) {
   const method = body?.payment?.method ?? fallback;
-  if (!['cash', 'upi', 'unknown'].includes(method)) {
-    throw Object.assign(new Error('Choose Cash, UPI or Not recorded.'), { statusCode: 400 });
+  if (!['cash', 'upi', 'unknown'].includes(method) || (required && paidPaise > 0 && method === 'unknown')) {
+    throw Object.assign(new Error('Choose Cash or UPI for the amount received.'), { statusCode: 400 });
   }
   return paidPaise > 0 ? method : 'unknown';
 }
 
-async function putOrderTransaction(order, fields) {
+async function putOrderTransaction(order, { receiptAt, receiptReclassification, ...fields }) {
   const filter = { idempotencyKey: fields.idempotencyKey };
   try {
     return await LedgerTransaction.findOneAndUpdate(filter, {
       $setOnInsert: {
         transactionId: `LTX-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
         customerId: order.customerId, relatedOrderId: order.orderId,
-        audit: { orderLedgerVersion: 2, source: order.source, revision: order.settlement.revision },
+        audit: {
+          orderLedgerVersion: 2, source: order.source, revision: order.settlement.revision,
+          ...(receiptAt ? { receiptAt } : {}), ...(receiptReclassification ? { receiptReclassification: true } : {}),
+        },
         ...fields,
       },
     }, { upsert: true, new: true }).lean();
@@ -51,6 +55,57 @@ async function putOrderTransaction(order, fields) {
   }
 }
 
+async function receiptAdjustments(order) {
+  const s = order.settlement;
+  const method = s.paymentMethod || 'unknown';
+  const previousMethod = s.previousPaymentMethod || 'unknown';
+  const previousPaid = s.previousPaidPaise || 0;
+  const delta = s.paidPaise - previousPaid;
+
+  // Old in-flight settlements must retain their original deterministic posting keys.
+  if (s.receiptVersion !== 2) {
+    return method === previousMethod ? [{ delta, method, suffix: '' }] :
+      [{ delta: -previousPaid, method: previousMethod, suffix: ':reverse' },
+       { delta: s.paidPaise, method, suffix: '' }];
+  }
+  if (previousPaid === 0 || s.paidPaise === 0 || previousMethod === method) {
+    return [{ delta, method: s.paidPaise === 0 ? previousMethod : method, suffix: '', receiptAt: s.recordedAt }];
+  }
+
+  const [prior, customer] = await Promise.all([
+    LedgerTransaction.find({
+      customerId: order.customerId, relatedOrderId: order.orderId, type: { $in: ['PAYMENT', 'REVERSAL'] },
+      'audit.orderLedgerVersion': 2, 'audit.revision': { $lt: s.revision },
+    }).select('transactionId amountPaise paymentMethod createdAt audit.receiptAt').lean(),
+    Customer.findOne({ id: order.customerId }).select('history.id history.ts').lean(),
+  ]);
+  const projectedTimes = new Map((customer?.history || []).map((row) => [row.id, row.ts]));
+  const days = new Map();
+  for (const row of prior) {
+    if ((row.paymentMethod || 'unknown') !== previousMethod) continue;
+    const at = projectedTimes.get(row.transactionId);
+    const receiptAt = Number.isFinite(at) ? new Date(at) : row.audit?.receiptAt || row.createdAt;
+    const day = indiaBusinessDate(receiptAt);
+    if (!day) throw new Error('The prior payment date could not be confirmed.');
+    const existing = days.get(day) || { amount: 0, receiptAt };
+    existing.amount -= row.amountPaise;
+    days.set(day, existing);
+  }
+  if ([...days.values()].reduce((n, day) => n + day.amount, 0) !== previousPaid) {
+    throw new Error('The prior recorded payments do not match the saved settlement.');
+  }
+  const adjustments = [];
+  for (const [day, { amount, receiptAt }] of days) {
+    // A method change reallocates the original business day's receipts. It does not create fresh cash or debt.
+    adjustments.push(
+      { delta: -amount, method: previousMethod, suffix: `:reclass:${day}:from`, receiptAt, receiptReclassification: true },
+      { delta: amount, method, suffix: `:reclass:${day}:to`, receiptAt, receiptReclassification: true },
+    );
+  }
+  adjustments.push({ delta, method, suffix: '', receiptAt: s.recordedAt });
+  return adjustments;
+}
+
 /** Sync the saved settlement; retrying uses identical keys and never double-posts. */
 export async function postCompletedOrderToKhata(order) {
   const s = order.settlement;
@@ -60,22 +115,17 @@ export async function postCompletedOrderToKhata(order) {
     description: `Completed order ${order.orderId}`, items: order.quotation?.priceSnapshot || [],
     createdBy: 'automatic-system', idempotencyKey: `order-completed:${order.orderId}`,
   });
-  const paymentMethod = s.paymentMethod || 'unknown';
-  const previousMethod = s.previousPaymentMethod || 'unknown';
-  const previousPaid = s.previousPaidPaise || 0;
   const pending = [purchase];
-  const adjustments = paymentMethod === previousMethod
-    ? [{ delta: s.paidPaise - previousPaid, method: paymentMethod, suffix: '' }]
-    : [{ delta: -previousPaid, method: previousMethod, suffix: ':reverse' },
-       { delta: s.paidPaise, method: paymentMethod, suffix: '' }];
-  for (const { delta, method, suffix } of adjustments) {
+  for (const { delta, method, suffix, receiptAt, receiptReclassification } of await receiptAdjustments(order)) {
     if (!delta) continue;
     pending.push(await putOrderTransaction(order, {
-    type: delta > 0 ? 'PAYMENT' : 'REVERSAL', amountPaise: -delta, paymentMethod: method,
-    description: (s.revision === 1 ? `Payment for order ${order.orderId}` :
-      `Payment correction for order ${order.orderId}${s.note ? ': ' + s.note : ''}`).slice(0, 500),
-    createdBy: s.revision === 1 ? 'automatic-system' : 'shopkeeper',
-    idempotencyKey: `order-payment:${order.orderId}:${s.revision}${suffix}`,
+      type: delta > 0 ? 'PAYMENT' : 'REVERSAL', amountPaise: -delta, paymentMethod: method,
+      description: (receiptReclassification ? `Payment method corrected for order ${order.orderId}` :
+        s.revision === 1 ? `Payment for order ${order.orderId}` :
+          `Payment correction for order ${order.orderId}${s.note ? ': ' + s.note : ''}`).slice(0, 500),
+      createdBy: s.revision === 1 ? 'automatic-system' : 'shopkeeper',
+      idempotencyKey: `order-payment:${order.orderId}:${s.revision}${suffix}`,
+      receiptAt, receiptReclassification,
     }));
   }
 
@@ -87,13 +137,12 @@ export async function postCompletedOrderToKhata(order) {
     if (!missing.length) return;
     const entries = missing.map((x) => {
       const receipt = x.type === 'PAYMENT' || x.type === 'REVERSAL';
-      const date = new Date((receipt && s.recordedAt) || x.createdAt || s.recordedAt);
-      return { id: x.transactionId, date: new Intl.DateTimeFormat('en-IN', {
-        day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit',
-      }).format(date), ts: date.getTime(), type: x.amountPaise > 0 ? 'udhaar' : 'jama',
-      amount: Math.abs(x.amountPaise) / 100, note: x.description,
-      ...(receipt ? { paymentMethod: x.paymentMethod || 'unknown', receiptPaise: -x.amountPaise } : {}),
-      isToday: date.toDateString() === new Date().toDateString() };
+      const date = new Date((receipt && (x.audit?.receiptAt || s.recordedAt)) || x.createdAt || s.recordedAt);
+      return { id: x.transactionId, date: formatIndiaDateTime(date), ts: date.getTime(),
+        type: x.amountPaise > 0 ? 'udhaar' : 'jama', amount: Math.abs(x.amountPaise) / 100, note: x.description,
+        ...(receipt ? { paymentMethod: x.paymentMethod || 'unknown', receiptPaise: -x.amountPaise } : {}),
+        ...(x.audit?.receiptReclassification ? { receiptReclassification: true } : {}),
+        isToday: indiaBusinessDate(date) === indiaBusinessDate(new Date()) };
     }).reverse();
     // The old completion handler already counted legacy purchases in balance, but did not show them in history.
     const net = missing.reduce((sum, x) => sum + (x.audit?.orderLedgerVersion === 2 ? x.amountPaise : 0), 0);

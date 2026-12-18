@@ -19,7 +19,6 @@ COPY server ./server
 COPY src/data ./src/data
 COPY scripts/start.js scripts/docker-demo.sh ./scripts/
 ENV NODE_ENV=production PORT=8080
-USER mongodb
 # The inherited Mongo port is not bound publicly; select the injected PORT as the HTTP target.
 EXPOSE 8080
 ENTRYPOINT ["/bin/bash", "/app/scripts/docker-demo.sh"]

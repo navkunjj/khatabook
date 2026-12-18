@@ -1,0 +1,73 @@
+import { useEffect, useState } from 'react';
+import { InventoryIcon } from './Icons';
+import './product-demand.css';
+
+const date = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+});
+const prettyDate = (value) => value && Number.isFinite(new Date(value).getTime()) ? date.format(new Date(value)) : '—';
+const reasons = { out_of_stock: 'Out of stock', unknown_product: 'Not stocked' };
+
+export default function ProductDemandView() {
+  const [attempt, setAttempt] = useState(0);
+  const [data, setData] = useState({ products: [], status: 'loading' });
+  useEffect(() => {
+    const controller = new AbortController();
+    setData({ products: [], status: 'loading' });
+    fetch('/api/product-demand', { credentials: 'same-origin', signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Demand unavailable');
+        const response = await res.json();
+        if (!Array.isArray(response?.products)) throw new Error('Unexpected response');
+        return response.products;
+      })
+      .then((products) => {
+        if (!controller.signal.aborted) setData({ products, status: 'ready' });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setData({ products: [], status: 'error' });
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <section className="demand-view" aria-labelledby="stock-demand-title">
+      <header className="demand-header">
+        <h1 id="stock-demand-title">Stock demand</h1>
+        <span className="demand-period">Last 30 days</span>
+      </header>
+      {data.status === 'loading' && <p className="demand-state" role="status">Loading stock demand…</p>}
+      {data.status === 'error' && (
+        <div className="demand-state" role="alert">
+          Couldn’t load stock demand.{' '}
+          <button className="demand-retry" type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </div>
+      )}
+      {data.status === 'ready' && !data.products.length && (
+        <div className="demand-state">
+          <InventoryIcon /> <span>No requests for unavailable products yet.</span>
+        </div>
+      )}
+      {!!data.products.length && (
+        <ul className="demand-list">
+          {data.products.map((item) => (
+            <li className="demand-row" key={item.productName + ':' + item.reason}>
+              <div className="demand-product">
+                <strong>{item.productName}</strong>
+                <span className={'demand-badge ' + (item.reason === 'out_of_stock' ? 'demand-badge--out' : '')}>
+                  {reasons[item.reason] || 'Unavailable'}
+                </span>
+              </div>
+              <dl className="demand-metrics">
+                <div><dt>Customers</dt><dd>{item.uniqueCustomers}</dd></div>
+                <div><dt>Requests</dt><dd>{item.requestCount}</dd></div>
+                <div><dt>Last request</dt><dd>{prettyDate(item.lastRequestedAt)}</dd></div>
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+

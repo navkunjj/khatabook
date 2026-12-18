@@ -132,6 +132,7 @@ const orderSchema = new mongoose.Schema(
         previousPaidPaise: { type: Number, default: 0 },
         paymentMethod: { type: String, enum: ['cash', 'upi', 'unknown'], default: 'unknown' },
         previousPaymentMethod: { type: String, enum: ['cash', 'upi', 'unknown'], default: 'unknown' },
+        receiptVersion: Number,
         synced: { type: Boolean, default: false },
         recordedAt: { type: Date, required: true },
         note: { type: String, default: '' },

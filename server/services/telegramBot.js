@@ -314,6 +314,9 @@ export function createTelegramBot({
   repeatCart = getRepeatOrderCart,
   shoppingMemory = customerShoppingMemory,
   shoppingMemoryEnabled = true,
+  authorizeCallbackOrder,
+  onProductDemand,
+  updateReminderPreference,
   memoryChallenges = createPrivateChallenges(),
   listCatalog = listActiveCatalog,
   lookupProducts = lookupProductsByQuery,
@@ -455,6 +458,15 @@ export function createTelegramBot({
       return { status: 'ignored_callback' };
     }
 
+    if (typeof authorizeCallbackOrder === 'function') {
+      const userId = String(callbackQuery?.from?.id ?? '');
+      if (msg?.chat?.type !== 'private' || chatId !== userId ||
+          !await authorizeCallbackOrder({ orderId, chatId, userId })) {
+        await answerCallback(callbackId, 'That quotation is not available in this chat.');
+        return { status: 'callback_not_owned' };
+      }
+    }
+
     if (action === 'confirm') {
       const result = await confirmQuote(orderId, { callbackId });
 
@@ -586,8 +598,50 @@ export function createTelegramBot({
     const isPrivateSender = (msg.chat?.type === 'private' || msg.chat?.type == null) &&
       /^[1-9]\d{0,19}$/.test(chatId) && chatId === userId;
     const chatKey = isPrivateSender ? chatId : '';
-    const context = chatContext.get(chatKey);
-    const remember = (topic, lang, product = '') => chatContext.set(chatKey, { topic, language: lang, product });
+    let context = {};
+    if (chatKey) {
+      try { context = await chatContext.get(chatKey) || {}; } catch { /* Context is optional. */ }
+    }
+    const remember = async (topic, lang, product = '') => {
+      if (!chatKey) return;
+      try { await chatContext.set(chatKey, { topic, language: lang, product }); } catch { /* No effect on ordering. */ }
+    };
+    const recordDemand = async (items) => {
+      if (!chatKey || typeof onProductDemand !== 'function' || !Array.isArray(items) || !items.length) return;
+      try { await onProductDemand({ chatId, updateId, items }); } catch { /* No effect on ordering. */ }
+    };
+
+    const reminderCommand = /^\/(stop|start)_reminders(?:@\w+)?$/i.exec(text);
+    if (chatKey && reminderCommand && typeof updateReminderPreference === 'function') {
+      const optOut = reminderCommand[1].toLowerCase() === 'stop';
+      const labels = {
+        en: ['Payment reminders are off for this Telegram chat.', 'Payment reminders are on for this Telegram chat.', 'This Telegram chat is not linked to a customer account yet. Confirm an order to link it.', 'I could not update reminder preferences right now. Please try again later.'],
+        hinglish: ['Ji, is Telegram chat ke payment reminders band hain.', 'Ji, is Telegram chat ke payment reminders chalu hain.', 'Yeh Telegram chat abhi kisi customer account se linked nahi hai. Link karne ke liye order confirm kijiye.', 'Abhi reminder preference update nahi ho payi ji. Baad mein dobara koshish kijiye.'],
+        hi: ['इस टेलीग्राम चैट के भुगतान रिमाइंडर बंद हैं।', 'इस टेलीग्राम चैट के भुगतान रिमाइंडर चालू हैं।', 'यह चैट अभी किसी ग्राहक खाते से जुड़ी नहीं है। जोड़ने के लिए ऑर्डर की पुष्टि करें।', 'अभी रिमाइंडर सेटिंग नहीं बदली जा सकी। बाद में फिर कोशिश करें।'],
+        bn: ['এই টেলিগ্রাম চ্যাটে পেমেন্ট রিমাইন্ডার বন্ধ আছে।', 'এই টেলিগ্রাম চ্যাটে পেমেন্ট রিমাইন্ডার চালু আছে।', 'এই চ্যাট এখনও কোনো গ্রাহক অ্যাকাউন্টের সঙ্গে যুক্ত নয়। যুক্ত করতে একটি অর্ডার নিশ্চিত করুন।', 'এখন রিমাইন্ডার সেটিং বদলানো গেল না। পরে আবার চেষ্টা করুন।'],
+      };
+      const messages = labels[context.language || language] || labels.en;
+      let touched;
+      try {
+        touched = await updateReminderPreference({ chatId, userId, optOut });
+      } catch {
+        await sendReply(chatId, messages[3], messageId);
+        return { status: 'reminder_preference_unavailable' };
+      }
+      await sendReply(chatId, touched ? messages[optOut ? 0 : 1] : messages[2], messageId);
+      return { status: touched ? 'reminder_preference_updated' : 'reminder_not_linked' };
+    }
+
+    if (chatKey && typeof chatContext.clear === 'function' && /^\/forget_context(?:@\w+)?$/i.test(text)) {
+      try {
+        await chatContext.clear(chatKey);
+        await sendReply(chatId, 'I cleared your recent shop-chat context. Your orders and shop records were not changed.', messageId);
+        return { status: 'context_erased' };
+      } catch {
+        await sendReply(chatId, 'I could not clear your recent shop-chat context right now. Please try again later.', messageId);
+        return { status: 'context_erase_unavailable' };
+      }
+    }
 
     if (!text) {
       await sendReply(
@@ -601,7 +655,9 @@ export function createTelegramBot({
     if (/^\/(start|help)(?:@\w+)?(?:\s|$)/i.test(text)) {
       await sendReply(
         chatId,
-        welcomeToShop(msg.from, language) + (shoppingMemoryEnabled ? '\n\n' + MEMORY_HELP : ''),
+        welcomeToShop(msg.from, language) + (shoppingMemoryEnabled ? '\n\n' + MEMORY_HELP :
+          typeof chatContext.clear === 'function' ? '\n\nUse /forget_context to clear recent shop-chat context.' : '') +
+          (typeof updateReminderPreference === 'function' ? '\nUse /stop_reminders or /start_reminders to manage payment reminders.' : ''),
         messageId
       );
       return { status: 'command' };
@@ -609,7 +665,7 @@ export function createTelegramBot({
 
     if (/^\/products(?:@\w+)?(?:\s|$)/i.test(text)) {
       const catalog = await listCatalog();
-      remember('catalog', language);
+      await remember('catalog', language);
       await sendReply(chatId, buildCatalogMessage(catalog, language), messageId);
       return { status: 'catalog_sent' };
     }
@@ -656,7 +712,7 @@ export function createTelegramBot({
       });
       await sendReply(chatId, repeatMessage('ready', lang) + '\n\n' + buildQuotationTelegramMessage(order),
         messageId, { reply_markup: buildQuotationKeyboard(order.orderId) });
-      remember('quote', lang);
+      await remember('quote', lang);
       return { status: 'repeat_quotation_sent', orderId: order.orderId };
     }
 
@@ -733,7 +789,7 @@ export function createTelegramBot({
           ? entry.matches.filter((product) => product.name === expected) : [] };
       }).filter((entry) => entry.status === 'found' && entry.matches.length > 0);
       if (!valid.length) return say('Your saved shopping preference: ' + result.categoryLabel + '. No matching products are currently listed.', 'memory_usual_sent');
-      remember('product', lang, singleCatalogProduct(valid));
+      await remember('product', lang, singleCatalogProduct(valid));
       return say('Your usual category: ' + result.categoryLabel + '.\n\n' + buildPriceLookupMessage(valid, lang), 'memory_usual_sent');
     }
 
@@ -752,26 +808,26 @@ export function createTelegramBot({
       if (route === 'last_product') {
         const results = await lookupProducts([{ name: context.product }]);
         const exact = singleCatalogProduct(results);
-        remember('product', lang, exact);
+        await remember('product', lang, exact);
         await sayConversation(buildPriceLookupMessage(results, lang), tone, lang);
         return { status: 'price_inquiry_sent' };
       }
       if (route === 'catalog') {
         const catalog = await listCatalog();
-        remember('catalog', lang);
+        await remember('catalog', lang);
         await sayConversation(buildCatalogMessage(catalog, lang), tone, lang);
         return { status: 'catalog_sent' };
       }
       if (route === 'status') {
         const latest = await getLatestChatOrder(chatId, { statuses: CHAT_ORDER_STATUSES });
-        remember('status', lang);
+        await remember('status', lang);
         await sayConversation(latestOrderReply(latest, lang), tone, lang);
         return latest ? { status: 'order_status_sent', orderId: latest.orderId } : { status: 'no_active_order' };
       }
       if (route === 'quote_total') {
         const latest = await getLatestChatOrder(chatId, { statuses: ['awaiting_confirmation'] });
         if (latest) {
-          remember('quote', lang);
+          await remember('quote', lang);
           await sayConversation(buildQuotationTelegramMessage(latest), tone, lang,
             { reply_markup: buildQuotationKeyboard(latest.orderId) });
           return { status: 'total_sent', orderId: latest.orderId };
@@ -793,7 +849,7 @@ export function createTelegramBot({
         await sendReply(chatId, welcomeToShop(msg.from, lang), messageId);
         return { status: 'greeted' };
       }
-      if (route !== 'shop_only') remember('help', lang);
+      if (route !== 'shop_only') await remember('help', lang);
       await sayConversation(shopHelpReply(route === 'shop_only' ? '' : route, lang), tone, lang);
       return { status: route === 'shop_only' ? 'ignored' : 'shop_help_sent' };
     }
@@ -802,7 +858,7 @@ export function createTelegramBot({
       if (repeat) return await runRepeatOrder();
       if (memoryCommand || hasPreferenceCommand) {
         if (shoppingMemoryEnabled) return await runShoppingMemory(memoryCommand || 'prefer');
-        await sendReply(chatId, 'Shopping memory is off in this test demo. You can still use /products and place a demo order.', messageId);
+        await sendReply(chatId, 'Shopping memory is off. You can still use /products and place an order.', messageId);
         return { status: 'memory_disabled' };
       }
       if (shopQuery === 'status') {
@@ -811,13 +867,13 @@ export function createTelegramBot({
           return { status: 'private_status_only' };
         }
         const latest = await getLatestChatOrder(chatId, { statuses: CHAT_ORDER_STATUSES });
-        remember('status', language);
+        await remember('status', language);
         await sendReply(chatId, latestOrderReply(latest, language), messageId);
         return latest ? { status: 'order_status_sent', orderId: latest.orderId } : { status: 'no_active_order' };
       }
 
       if (shopQuery) {
-        remember('help', language);
+        await remember('help', language);
         await sendReply(chatId, shopHelpReply(shopQuery, language), messageId);
         return { status: 'shop_help_sent' };
       }
@@ -870,14 +926,14 @@ export function createTelegramBot({
 
       if (parsed.intent === 'browse_catalog') {
         const catalog = await listCatalog();
-        remember('catalog', responseLanguage);
+        await remember('catalog', responseLanguage);
         await sendReply(chatId, buildCatalogMessage(catalog, responseLanguage), messageId);
         return { status: 'catalog_sent' };
       }
 
       if (parsed.intent === 'price_inquiry') {
         const results = await lookupProducts(parsed.items);
-        remember('product', responseLanguage, singleCatalogProduct(results));
+        await remember('product', responseLanguage, singleCatalogProduct(results));
         await sendReply(chatId, buildPriceLookupMessage(results, responseLanguage), messageId);
         return { status: 'price_inquiry_sent' };
       }
@@ -902,7 +958,7 @@ export function createTelegramBot({
           messageId,
           { reply_markup: buildQuotationKeyboard(latest.orderId) }
         );
-        remember('quote', responseLanguage);
+        await remember('quote', responseLanguage);
         return { status: 'total_sent', orderId: latest.orderId };
       }
 
@@ -993,6 +1049,7 @@ export function createTelegramBot({
       }
 
       if (parsed.intent === 'needs_clarification') {
+        await recordDemand(parsed.demandItems);
         await sendReply(
           chatId,
           parsed.clarificationQuestion ||
@@ -1010,7 +1067,18 @@ export function createTelegramBot({
       }
 
       if (!inventoryCheck.allAvailable) {
-        await sendReply(chatId, buildAvailabilityIssueMessage(inventoryCheck), messageId);
+        const outOfStock = (inventoryCheck.unavailable || [])
+          .filter((item) => item.reason === 'out_of_stock' && item.productName)
+          .map((item) => ({
+            name: item.productName, quantity: String(item.requestedQuantity ?? ''),
+            unit: item.unit || '', reason: 'out_of_stock',
+          }));
+        await recordDemand(outOfStock);
+        const detail = buildAvailabilityIssueMessage(inventoryCheck);
+        const intro = { hinglish: 'Ji, maine stock aur pack size check kiya.', hi: 'जी, मैंने स्टॉक और पैक का आकार देख लिया है।', bn: 'স্টক আর প্যাকের মাপ দেখে জানাচ্ছি।' };
+        const localized = typeof onProductDemand === 'function' && intro[responseLanguage]
+          ? intro[responseLanguage] + '\n\n' + detail : detail;
+        await sendReply(chatId, localized, messageId);
         return { status: 'unavailable' };
       }
 
@@ -1029,7 +1097,7 @@ export function createTelegramBot({
         { reply_markup: buildQuotationKeyboard(quotationOrder.orderId) }
       );
 
-      remember('quote', responseLanguage);
+      await remember('quote', responseLanguage);
       return { status: 'quotation_sent', orderId: quotationOrder.orderId };
     } catch (error) {
       if (memoryCommand || hasPreferenceCommand) {
@@ -1101,6 +1169,10 @@ export function createTelegramBot({
     isConfigured: () => Boolean(cleanToken),
     isRunning: () => running,
     handleUpdate,
+    resetFailedUpdate(update) {
+      seenUpdates.delete(String(update?.update_id ?? ''));
+      if (update?.callback_query?.id) seenCallbacks.delete(String(update.callback_query.id));
+    },
     notifyOrderStatus,
     sendReminder,
     start() {

@@ -18,29 +18,41 @@ import { Customer } from './server/models/Customer.js';
 import { createOrderRouter } from './server/orders.js';
 import { createInventoryRouter, ensureStarterCatalog } from './server/services/inventory.js';
 import { createTelegramBot } from './server/services/telegramBot.js';
-import { createTelegramReminderRouter } from './server/services/telegramReminders.js';
+import { createTelegramReminderRouter, createPrivateTelegramReminderRouter } from './server/services/telegramReminders.js';
 import { getCustomerLedger, recordManualLedgerEntry } from './server/services/bookkeeping.js';
 import { createHostedAccess, getHostedDemoDatabase } from './server/services/hostedAccess.js';
 import { createHostedTelegramWebhook, stripHostedTelegramFields } from './server/services/hostedTelegramWebhook.js';
+import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
+import { getHostedShopDatabase, createOwnerDemandNotifier } from './server/services/hostedShopRuntime.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
 const publicDemo = hostedDemo && process.env.PUBLIC_DEMO_MODE === '1';
+const privateShop = hostedDemo && process.env.KHATABOOK_PRODUCTION_MODE === '1';
+if (privateShop && publicDemo) throw new Error('A real shop cannot run in the public sample workspace.');
 // Hosted production uses only provider environment variables, never local .env files.
 if (!hostedDemo) await import('./server/env.js');
 
 const hostedAccess = hostedDemo ? createHostedAccess() : null;
-const demoDatabase = hostedDemo ? getHostedDemoDatabase() : null;
+const hostedDatabase = hostedDemo ? (privateShop ? getHostedShopDatabase() : getHostedDemoDatabase()) : null;
 const app = express();
 const port = Number(process.env.PORT || 5000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.');
-const mongoUri = demoDatabase?.uri || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/khatabook';
+const mongoUri = hostedDatabase?.uri || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/khatabook';
 const distPath = fileURLToPath(new URL('./dist/', import.meta.url));
 const indexPath = resolve(distPath, 'index.html');
 if (hostedDemo && !existsSync(indexPath)) {
   throw new Error('Production build missing: run npm run build before npm start.');
 }
 const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : {});
-const hostedTelegram = publicDemo ? createHostedTelegramWebhook() : null;
+const demandModule = privateShop ? await import('./server/services/productDemand.js') : null;
+const productDemand = demandModule?.createProductDemandService({
+  secret: process.env.PRODUCT_DEMAND_HMAC_SECRET,
+  notify: createOwnerDemandNotifier(),
+});
+const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
+  mode: privateShop ? 'production' : 'sample',
+  onProductDemand: productDemand?.record,
+}) : null;
 const initialShop = hostedDemo
   ? { ...INITIAL_SHOP, shopName: 'Sharma Kirana Store', ownerName: 'Ramesh', city: '', upi: '' }
   : INITIAL_SHOP;
@@ -53,6 +65,8 @@ app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json(
 if (hostedTelegram) app.use('/api/telegram/webhook', hostedTelegram.router);
 if (hostedDemo) app.use(hostedAccess.middleware);
 app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
+// Mounted after global shopkeeper authentication; the sample site never exposes it.
+if (productDemand) app.use('/api/product-demand', demandModule.createProductDemandRouter({ service: productDemand }));
 if (publicDemo) {
   app.use('/api', (_req, res, next) => {
     const json = res.json.bind(res);
@@ -72,14 +86,13 @@ const shopSchema = new mongoose.Schema(
 );
 const Shop = mongoose.model('Shop', shopSchema);
 
-function dateLabel(now = new Date()) {
-  return new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }).format(now).replace(',', '');
-}
+function dateLabel(now = new Date()) { return formatIndiaDateTime(now); }
 function txTimestamp(now = new Date()) { return now.getTime(); }
-function isToday(now) { return now.toDateString() === new Date().toDateString(); }
+function isToday(now) { return indiaBusinessDate(now) === indiaBusinessDate(new Date()); }
 async function ensureSeedData() {
   await Shop.updateOne({ key: 'primary' }, { $setOnInsert: { key: 'primary', ...initialShop } }, { upsert: true });
-  await ensureStarterCatalog({ shopKey: 'primary' });
+  // A real shop must stock its own catalog. Never invent saleable inventory.
+  if (!privateShop) await ensureStarterCatalog({ shopKey: 'primary' });
   if (publicDemo) {
     await Customer.updateOne({ id: 'demo-customer' }, { $setOnInsert: {
       id: 'demo-customer', name: 'Walk-in Customer', phone: '0000000001',
@@ -93,7 +106,7 @@ async function dashboard(res) {
   // Present the replacement copy without migrating older synthetic seed rows.
   if (hostedDemo && visibleShop.shopName === 'Khatabook Demo Shop') visibleShop.shopName = initialShop.shopName;
   if (hostedDemo && visibleShop.ownerName === 'Demo Operator') visibleShop.ownerName = initialShop.ownerName;
-  res.json({ shop: visibleShop, customers, ...(publicDemo ? { demoMode: 'public' } : {}) });
+  res.json({ shop: visibleShop, customers, ...(publicDemo ? { demoMode: 'public' } : {}), ...(privateShop ? { privateShop: true } : {}) });
 }
 
 
@@ -161,7 +174,7 @@ app.put('/api/shop', async (req, res, next) => {
 if (hostedDemo) {
   app.use('/api/memory', (_req, res) => res.status(503).json({
     code: 'DEMO_INTEGRATION_DISABLED',
-    message: 'External memory is unavailable in the Buildathon workspace.',
+    message: publicDemo ? 'External memory is unavailable in the Buildathon workspace.' : 'External memory is disabled on this dashboard.',
   }));
 }
 
@@ -209,10 +222,19 @@ if (publicDemo) {
 
 app.use('/api/orders', createOrderRouter());
 app.use('/api/products', createInventoryRouter());
-app.use('/api/customers', createTelegramReminderRouter({
-  telegramBot,
-  ...(hostedDemo ? { allowHostedRequest: hostedAccess.allowTelegramReminder } : {}),
-}));
+if (privateShop) {
+  const privateReminderBot = createTelegramBot({ token: process.env.TELEGRAM_WEBHOOK_ENABLED === '1' ? process.env.TELEGRAM_BOT_TOKEN : '' });
+  app.use('/api/customers', createPrivateTelegramReminderRouter({
+    telegramBot: privateReminderBot,
+    allowHostedRequest: hostedAccess.allowTelegramReminder,
+    loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean(),
+  }));
+} else {
+  app.use('/api/customers', createTelegramReminderRouter({
+    telegramBot,
+    ...(hostedDemo ? { allowHostedRequest: hostedAccess.allowTelegramReminder } : {}),
+  }));
+}
 app.get('/api/customers/:id/ledger', async (req, res, next) => { try { res.json({ transactions: await getCustomerLedger(req.params.id) }); } catch (error) { next(error); } });
 app.post('/api/customers/:id/ledger', async (req, res, next) => { try { const transaction = await recordManualLedgerEntry({ ...req.body, customerId: req.params.id }); res.status(201).json({ transaction }); } catch (error) { next(error); } });
 
@@ -263,17 +285,17 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 mongoose
-  .connect(mongoUri, demoDatabase ? { dbName: demoDatabase.name, serverSelectionTimeoutMS: 12_000, maxPoolSize: 6 } : {})
+  .connect(mongoUri, hostedDatabase ? { dbName: hostedDatabase.name, serverSelectionTimeoutMS: 12_000, maxPoolSize: 6 } : {})
   .then(async () => {
     await ensureSeedData();
     hostedTelegram?.attachStatusNotifier();
-    const ready = () => console.log(`Khatabook ${publicDemo ? 'public demo' : hostedDemo ? 'private demo' : 'API'} running on ${port}`);
+    const ready = () => console.log(`Khatabook ${privateShop ? 'private shop' : publicDemo ? 'public sample' : hostedDemo ? 'private sample' : 'API'} running on ${port}`);
     httpServer = hostedDemo ? app.listen(port, '0.0.0.0', ready) : app.listen(port, ready);
     if (!hostedDemo) telegramBot.start();
   })
   .catch((error) => {
     if (hostedDemo) {
-      console.error('Could not connect to the isolated demo database or initialize the demo catalog. Check provider database configuration.');
+      console.error('Could not connect to the hosted database or initialize the shop. Check provider database configuration.');
     } else {
       console.error('Could not connect to MongoDB:', error.message);
     }

@@ -1,10 +1,13 @@
 import { fmtINR } from '../data/initialKhata';
+import { telegramHandle } from '../utils/customerContact';
 
-export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAction }) {
+export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAction, privateShop = false }) {
   const balClass =
     customer.balance > 0 ? 'cust-bal--lena' : customer.balance < 0 ? 'cust-bal--dena' : '';
   const balLabel =
     customer.balance > 0 ? 'Lena Hai' : customer.balance < 0 ? 'Dena Hai' : 'Settled';
+
+  const username = privateShop ? telegramHandle(customer.telegramUsername) : '';
 
   return (
     <li className="cust-row" data-active={String(isActive)}>
@@ -17,7 +20,7 @@ export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAct
         <div className="cust-last">
           Last: {customer.lastTx}
           {customer.orderCount > 0 && ` · Orders: ${customer.orderCount}`}
-          {customer.telegramUsername && ` · @${customer.telegramUsername}`}
+          {username && ` \u00b7 ${username}`}
         </div>
       </div>
 

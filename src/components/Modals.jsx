@@ -363,7 +363,7 @@ export function EntryModal({
   );
 }
 
-export function ReminderModal({ customer, shop, onClose, onSend }) {
+export function ReminderModal({ customer, shop, privateShop = false, onPreview, onClose, onSend }) {
   const dlgRef = useRef(null);
   const sendingRef = useRef(false);
   const [message, setMessage] = useState('');
@@ -371,19 +371,30 @@ export function ReminderModal({ customer, shop, onClose, onSend }) {
   const [isSendError, setIsSendError] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   useDialogSync(dlgRef, Boolean(customer), onClose);
   useEffect(() => {
     if (!customer) return;
-    setMessage(buildReminderMessage(customer, shop).message);
+    let active = true;
+    setMessage(privateShop ? '' : buildReminderMessage(customer, shop).message);
     setFeedback('');
     setIsSendError(false);
     setSent(false);
-  }, [customer, shop]);
+    setPreviewLoading(privateShop && Boolean(customer.telegramChatId));
+    if (privateShop && customer.telegramChatId) {
+      onPreview(customer.id).then(({ message: preview }) => {
+        if (active) setMessage(preview);
+      }).catch((error) => {
+        if (active) { setIsSendError(true); setFeedback(error.message || 'Could not load the current reminder.'); }
+      }).finally(() => { if (active) setPreviewLoading(false); });
+    }
+    return () => { active = false; };
+  }, [customer, shop, privateShop, onPreview]);
 
   async function sendReminder(e) {
     e.preventDefault();
-    if (!customer?.telegramChatId || !message.trim() || sendingRef.current || sent) return;
+    if (!customer?.telegramChatId || !message.trim() || previewLoading || sendingRef.current || sent) return;
     sendingRef.current = true;
     setSending(true);
     setIsSendError(false);
@@ -421,13 +432,13 @@ export function ReminderModal({ customer, shop, onClose, onSend }) {
           <div className="field">
             <label className="field-label" htmlFor="telegram-message-text">Message preview</label>
             <textarea id="telegram-message-text" rows={4} maxLength={1000} value={message}
-              disabled={sending || sent} onChange={(e) => setMessage(e.target.value)} required />
+              disabled={sending || sent || previewLoading} readOnly={privateShop} onChange={(e) => setMessage(e.target.value)} required />
           </div>
-          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{feedback}</p>
+          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{previewLoading ? 'Checking the current balance…' : feedback}</p>
         </div>
         <div className="modal-foot">
           <button className="btn btn--secondary" type="button" onClick={onClose} disabled={sending}>{sent ? 'Done' : 'Cancel'}</button>
-          <button className="btn btn--primary" type="submit" disabled={!customer?.telegramChatId || !message.trim() || sending || sent}>
+          <button className="btn btn--primary" type="submit" disabled={!customer?.telegramChatId || !message.trim() || previewLoading || sending || sent}>
             {sending ? 'Sending…' : sent ? 'Sent' : 'Send via Telegram'}
           </button>
         </div>

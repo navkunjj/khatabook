@@ -234,3 +234,84 @@ test('private production dashboard serves built UI and keeps its test data isola
     }
   }
 });
+
+
+test('real private shop keeps its ledger and demand route private across server restarts', {
+  skip: mongoBinary ? false : 'Set KHATABOOK_SMOKE_MONGOD to an isolated local mongod executable.',
+  timeout: 140_000,
+}, async () => {
+  await stat(join(root, 'dist', 'index.html'));
+  const tempRoot = resolve(tmpdir());
+  const home = await mkdtemp(join(tempRoot, 'khatabook-shop-test-'));
+  const db = join(home, 'db');
+  const origin = 'https://shop-smoke.example.test';
+  const username = 'fixture-shopkeeper';
+  const password = 'fixture-password-never-used-live';
+  const auth = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+  const mongoPort = await localPort();
+  const port = await localPort();
+  const base = 'http://' + local + ':' + port;
+  let mongo;
+  let shop;
+  const env = childEnv({
+    KHATABOOK_PRODUCTION_MODE: '1',
+    APP_ORIGIN: origin,
+    DASHBOARD_USERNAME: username,
+    DASHBOARD_PASSWORD: password,
+    PRODUCT_DEMAND_HMAC_SECRET: 'fixture-demand-secret-'.repeat(2),
+    MONGODB_URI: 'mongodb://' + local + ':' + mongoPort + '/khatabook_shop',
+    PORT: String(port),
+  });
+  const request = (path, opts = {}) => fetch(base + path, { signal: AbortSignal.timeout(5000), ...opts });
+  async function startShop() {
+    shop = launch(process.execPath, [join(root, 'scripts', 'start.js')], env);
+    await waitFor(shop, async () => {
+      try { return (await request('/api/health')).status === 200; } catch { return false; }
+    }, 'Private shop startup failed');
+  }
+  try {
+    await mkdir(db);
+    mongo = launch(mongoBinary, ['--bind_ip', local, '--port', String(mongoPort), '--dbpath', db,
+      '--logpath', join(home, 'mongo.log')], childEnv());
+    await waitFor(mongo, () => new Promise((done) => {
+      const client = net.connect({ host: local, port: mongoPort });
+      client.once('connect', () => { client.destroy(); done(true); });
+      client.once('error', () => done(false));
+    }), 'Isolated Mongo startup failed');
+    await startShop();
+
+    for (const path of ['/', '/api/dashboard', '/api/orders', '/api/customers/fixture/telegram-reminder-preview', '/api/product-demand']) {
+      assert.equal((await request(path)).status, 401, path);
+    }
+    const get = (path) => request(path, { headers: { Authorization: auth } });
+    assert.equal((await get('/')).status, 200);
+    assert.equal((await get('/api/product-demand')).status, 200);
+    const dashboard = await (await get('/api/dashboard')).json();
+    assert.equal(dashboard.privateShop, true);
+    assert.equal(dashboard.demoMode, undefined);
+    assert.deepEqual(dashboard.customers, []);
+    assert.deepEqual((await (await get('/api/products')).json()).products, []);
+
+    const body = JSON.stringify({ name: 'Private Fixture', phone: '0000000003', opening: 144, openingType: 'udhaar' });
+    const post = (from) => request('/api/customers', { method: 'POST',
+      headers: { Authorization: auth, Origin: from, 'Content-Type': 'application/json' }, body });
+    assert.equal((await post('https://foreign.example.test')).status, 403);
+    const create = await post(origin);
+    assert.equal(create.status, 201);
+    assert.equal((await create.json()).customer.balance, 144);
+
+    await stop(shop);
+    shop = null;
+    await startShop();
+    const saved = (await (await get('/api/dashboard')).json()).customers;
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].balance, 144);
+    assert.equal((await request('/api/dashboard')).status, 401);
+  } finally {
+    await stop(shop);
+    await stop(mongo);
+    assert.ok(dirname(home) === tempRoot && basename(home).startsWith('khatabook-shop-test-'));
+    await rm(home, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+

@@ -114,7 +114,7 @@ test('real webhook HTTP route requires secret, owner private chat, and deduplica
       source: 'telegram', orderId, status: 'accepted',
       telegram: { userId: alias, chatId: alias }, statusHistory: [{ note: 'Anonymous note must not leave' }],
     }), true);
-    assert.match(sent.at(-1).body.text, /Accepted by the demo shop/);
+    assert.match(sent.at(-1).body.text, /Accepted by the shop/);
     assert.doesNotMatch(sent.at(-1).body.text, /Anonymous/);
     assert.equal(sent.at(-1).body.chat_id, String(owner));
     const count = sent.length;

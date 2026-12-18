@@ -5,6 +5,8 @@ import { CustomerHisaab } from './CustomerHisaab';
 import { DashboardSummary } from './DashboardSummary';
 import { WorkspaceNotice } from './Modals';
 import { fmtINR } from '../data/initialKhata';
+import { formatIndiaDateTime } from '../utils/businessTime';
+import { telegramHandle } from '../utils/customerContact';
 
 export function OverviewView({
   customers,
@@ -25,13 +27,14 @@ export function OverviewView({
   ordersReady,
   inventoryReady,
   sampleWorkspace,
+  privateShop = false,
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = customers.filter(
     (c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q)
   );
   const filteredTransactions = allTransactions.filter(
-    (t) => !q || `${t.customerName} ${t.note}`.toLowerCase().includes(q)
+    (t) => !t.receiptReclassification && (!q || `${t.customerName} ${t.note}`.toLowerCase().includes(q))
   );
 
   return (
@@ -77,6 +80,7 @@ export function OverviewView({
                   <CustomerRow
                     key={cust.id}
                     customer={cust}
+                    privateShop={privateShop}
                     isActive={cust.id === selectedCustomer?.id}
                     onAction={onSelectCustomerHisaab}
                   />
@@ -118,7 +122,7 @@ export function OverviewView({
                     <div className="tx-left">
                       <div className="tx-cust">{tx.customerName}</div>
                       <div className="tx-time num">
-                        {tx.date} · {tx.note}
+                        {formatIndiaDateTime(tx.ts, tx.date)} · {tx.note}
                       </div>
                     </div>
                     <div className="tx-right">
@@ -144,6 +148,7 @@ export function OverviewView({
         <CustomerHisaab
           customer={selectedCustomer}
           sampleWorkspace={sampleWorkspace}
+          privateShop={privateShop}
           onAddEntry={onAddEntry}
           onOpenReminder={onOpenReminder}
         />
@@ -158,6 +163,7 @@ export function CustomersView({
   onFilterChange,
   searchQuery,
   onSelectCustomerHisaab,
+  privateShop = false,
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filtered = customers.filter((c) => {
@@ -167,7 +173,7 @@ export function CustomersView({
     if (filter === 'telegram' && !c.telegramChatId) return false;
     if (
       q &&
-      !`${c.name} ${c.phone} ${c.telegramUsername || ''} ${c.telegramChatId || ''}`
+      !`${c.name} ${c.phone} ${privateShop ? telegramHandle(c.telegramUsername) : ''}`
         .toLowerCase()
         .includes(q)
     )
@@ -213,7 +219,7 @@ export function CustomersView({
         {filtered.length > 0 ? (
           <ul className="customer-list" role="list">
             {filtered.map((cust) => (
-              <CustomerRow key={cust.id} customer={cust} onAction={onSelectCustomerHisaab} />
+              <CustomerRow key={cust.id} customer={cust} privateShop={privateShop} onAction={onSelectCustomerHisaab} />
             ))}
           </ul>
         ) : (
@@ -235,6 +241,7 @@ export function TransactionsView({
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filtered = allTransactions.filter((t) => {
+    if (t.receiptReclassification) return false;
     if (filter !== 'all' && t.type !== filter) return false;
     if (q && !`${t.customerName} ${t.note}`.toLowerCase().includes(q)) return false;
     return true;
@@ -297,7 +304,7 @@ export function TransactionsView({
                     </td>
                     <td data-label="Note">{tx.note}</td>
                     <td className="num" data-label="Date & Time">
-                      {tx.date}
+                      {formatIndiaDateTime(tx.ts, tx.date)}
                     </td>
                     <td
                       className={`col-right num ${
@@ -331,7 +338,7 @@ export function TransactionsView({
   );
 }
 
-export function RemindersView({ customers, searchQuery, onOpenReminder }) {
+export function RemindersView({ customers, searchQuery, onOpenReminder, privateShop = false }) {
   const q = searchQuery.trim().toLowerCase();
   const dueList = customers
     .filter((c) => c.balance > 0)
@@ -354,6 +361,7 @@ export function RemindersView({ customers, searchQuery, onOpenReminder }) {
               <CustomerRow
                 key={cust.id}
                 customer={cust}
+                privateShop={privateShop}
                 mode="reminder"
                 onAction={onOpenReminder}
               />

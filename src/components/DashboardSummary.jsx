@@ -57,14 +57,14 @@ export function DashboardSummary({
       {actions}
 
       <section className="dash-metrics" aria-label="Today's collections and outstanding balances">
-        <section className="dash-cash" aria-label="Today's cash collection">
+        <section className="dash-cash" aria-label="Today's payments">
           <div className="dash-cash-top"><span className="dash-metric-icon"><TransferIcon /></span></div>
-          <div className="dash-cash-label">Cash collected today</div>
-          <strong className="dash-cash-value num">{ledgerReady ? money(stats.cashPaise) : '\u2014'}</strong>
+          <div className="dash-cash-label">Total received today</div>
+          <strong className="dash-cash-value num">{ledgerReady ? money(stats.totalReceivedPaise) : '\u2014'}</strong>
           <dl className="dash-cash-breakdown">
+            <div><dt>Cash</dt><dd>{ledgerReady ? money(stats.cashPaise) : '\u2014'}</dd></div>
             <div><dt>UPI</dt><dd>{ledgerReady ? money(stats.upiPaise) : '\u2014'}</dd></div>
-            {ledgerReady && stats.hasUnknownMethod && <div><dt>Unmarked</dt><dd>{money(stats.unknownPaise)}</dd></div>}
-            <div><dt>Total received</dt><dd>{ledgerReady ? money(stats.totalReceivedPaise) : '\u2014'}</dd></div>
+            {ledgerReady && stats.unknownPaise !== 0 && <div><dt>Unmarked</dt><dd>{money(stats.unknownPaise)}</dd></div>}
           </dl>
         </section>
         <Metric variant="orders" icon={<OrdersIcon />} label="Open orders" value={ordersReady ? openCount : '\u2014'}

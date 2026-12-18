@@ -101,3 +101,90 @@ export function createTelegramReminderRouter(options) {
   router.post('/:id/telegram-reminder', createTelegramReminderHandler(options));
   return router;
 }
+
+
+const PRIVATE_RETRY_MS = 12 * 60 * 60 * 1000;
+const oneLine = (value, fallback) => String(value || '').replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ').trim().slice(0, 80) || fallback;
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+
+function privateDueMessage(customer, shop) {
+  return 'Namaste ' + oneLine(customer.name, 'ji') + ', ' + oneLine(shop?.shopName, 'Khatabook') + ' par aapka '
+    + rupees.format(Math.round(customer.balance * 100) / 100) + ' udhaar baki hai. Kripya apni suvidha se shopkeeper se baat kar lein. Shukriya!\n'
+    + 'Reminders band karne ke liye /stop_reminders bhejein.';
+}
+
+const loadPrivateReminderCustomer = (id) => Customer.findOne({ id })
+  .select('name balance telegramChatId telegramUserId +telegramReminderOptOut +telegramReminderLastAttempt -_id').lean();
+
+function reservePrivateReminder({ id, chatId, balance, now }) {
+  return Customer.findOneAndUpdate({
+    id, balance, telegramChatId: chatId, telegramUserId: chatId,
+    telegramReminderOptOut: { $ne: true },
+    $or: [{ telegramReminderLastAttempt: null }, { telegramReminderLastAttempt: { $lte: new Date(now - PRIVATE_RETRY_MS) } }],
+  }, { $set: { telegramReminderLastAttempt: new Date(now) } }).select('id -_id').lean();
+}
+
+/** Mount after authenticated shopkeeper middleware. No customer-chosen recipients. */
+export function createPrivateTelegramReminderRouter({
+  telegramBot, allowHostedRequest, loadShop,
+  loadCustomer = loadPrivateReminderCustomer, reserve = reservePrivateReminder, clock = Date.now,
+} = {}) {
+  const router = express.Router();
+  const fail = (res, status, code, message) => res.status(status).json({ code, message });
+  async function previewBundle(req, res) {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!id || id.length > 100) { fail(res, 400, 'INVALID_CUSTOMER', 'Choose a customer.'); return null; }
+    const customer = await loadCustomer(id);
+    if (!customer) { fail(res, 404, 'CUSTOMER_NOT_FOUND', 'Customer not found.'); return null; }
+    const chatId = customer.telegramChatId;
+    if (typeof chatId !== 'string' || !/^[1-9]\d{0,15}$/u.test(chatId) || Number(chatId) >= 2 ** 52 || chatId !== customer.telegramUserId) {
+      fail(res, 409, 'TELEGRAM_NOT_LINKED', 'This customer needs to confirm an order in their private Telegram chat first.'); return null;
+    }
+    if (!Number.isFinite(customer.balance) || !Number.isSafeInteger(Math.round(customer.balance * 100)) || Math.round(customer.balance * 100) <= 0) {
+      fail(res, 409, 'NO_OUTSTANDING_BALANCE', 'This customer has no outstanding udhaar.'); return null;
+    }
+    if (customer.telegramReminderOptOut) {
+      fail(res, 409, 'REMINDERS_OPTED_OUT', 'This customer paused Telegram payment reminders.'); return null;
+    }
+    if (!telegramBot?.isConfigured()) {
+      fail(res, 503, 'TELEGRAM_UNAVAILABLE', 'The shop’s Telegram bot is not configured.'); return null;
+    }
+    const now = clock();
+    if (customer.telegramReminderLastAttempt && now - new Date(customer.telegramReminderLastAttempt).getTime() < PRIVATE_RETRY_MS) {
+      fail(res, 429, 'REMINDER_RECENTLY_ATTEMPTED', 'A reminder was already attempted recently for this customer.'); return null;
+    }
+    return { id, chatId, balance: customer.balance, now, message: privateDueMessage(customer, await loadShop?.()) };
+  }
+
+  router.get('/:id/telegram-reminder-preview', async (req, res, next) => {
+    try {
+      const details = await previewBundle(req, res);
+      if (details) res.json({ message: details.message });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/:id/telegram-reminder', async (req, res, next) => {
+    if (allowHostedRequest?.(req, res) !== true) {
+      return fail(res, 403, 'SHOPKEEPER_REQUIRED', 'Send reminders from the private shop dashboard.');
+    }
+    try {
+      const details = await previewBundle(req, res);
+      if (!details) return;
+      if (!req.is('application/json') || !req.body || Object.keys(req.body).some((key) => key !== 'message') || req.body.message !== details.message) {
+        return fail(res, 409, 'REMINDER_PREVIEW_CHANGED', 'The current reminder differs from the preview. Reopen the preview before sending.');
+      }
+      if (!await reserve(details)) {
+        return fail(res, 409, 'REMINDER_SUPERSEDED', 'An update changed this customer’s balance, preferences or reminder. Reopen the preview.');
+      }
+      try {
+        await telegramBot.sendReminder(details.chatId, details.message);
+      } catch {
+        return fail(res, 502, 'TELEGRAM_SEND_FAILED', 'Telegram did not confirm delivery. Check the chat before trying again.');
+      }
+      return res.json({ ok: true });
+    } catch (error) { return next(error); }
+  });
+
+  return router;
+}
+

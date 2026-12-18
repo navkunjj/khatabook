@@ -22,6 +22,7 @@ export const khataApi = {
   createCustomer: (customer) => request('/customers', { method: 'POST', body: JSON.stringify(customer) }),
   addEntry: (customerId, entry) =>
     request(`/customers/${customerId}/entries`, { method: 'POST', body: JSON.stringify(entry) }),
+  previewTelegramReminder: (customerId) => request(`/customers/${encodeURIComponent(customerId)}/telegram-reminder-preview`),
   sendTelegramReminder: (customerId, message) =>
     request(`/customers/${encodeURIComponent(customerId)}/telegram-reminder`, {
       method: 'POST', body: JSON.stringify({ message }),

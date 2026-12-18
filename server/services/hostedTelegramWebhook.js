@@ -1,4 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Customer } from '../models/Customer.js';
+import { Order } from '../models/Order.js';
+import { createHostedCatalogParser } from './hostedTelegramCatalog.js';
+import { createHostedTelegramContext, createHostedTelegramReceipts } from './hostedTelegramContext.js';
 import express from 'express';
 import { createTelegramBot } from './telegramBot.js';
 import { listActiveCatalog } from './inventory.js';
@@ -53,30 +58,41 @@ export function createCatalogDemoParser({ listCatalog = listActiveCatalog } = {}
   };
 }
 
-function trustedOwnerUpdate(raw, allowedChat) {
+function trustedUpdate(raw, { production, allowedChat }) {
   if (!raw || !Number.isSafeInteger(raw.update_id) || raw.update_id < 0) return null;
   const callback = raw.callback_query;
   if (callback && raw.message) return null;
   const message = callback ? callback.message : raw.message;
   const sender = callback ? callback.from : message?.from;
+  const actualChat = String(message?.chat?.id ?? '');
   if (!sender || sender.is_bot !== false || message?.chat?.type !== 'private' ||
-      String(sender.id) !== allowedChat || String(message.chat.id) !== allowedChat ||
+      !CHAT_ID.test(actualChat) || Number(actualChat) >= 2 ** 52 ||
+      String(sender.id) !== actualChat || (!production && actualChat !== allowedChat) ||
       !Number.isSafeInteger(message.message_id) || message.message_id <= 0) return null;
 
-  // Never carry original names, usernames, phone numbers, or chat/user IDs into database writes.
-  const chat = { type: 'private', id: SYNTHETIC_CHAT_ID };
-  const from = { id: SYNTHETIC_CHAT_ID, is_bot: false, first_name: SYNTHETIC_NAME };
+  const cleanName = (value) => typeof value === 'string'
+    ? value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 70) : '';
+  const target = production ? actualChat : SYNTHETIC_CHAT_ID;
+  const chat = { type: 'private', id: target };
+  const from = production ? {
+    id: target, is_bot: false,
+    first_name: cleanName(sender.first_name) || 'Telegram Customer',
+    last_name: cleanName(sender.last_name),
+    username: typeof sender.username === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(sender.username) ? sender.username : '',
+    language_code: typeof sender.language_code === 'string' && /^[a-z]{2}(?:-[A-Za-z]{2})?$/.test(sender.language_code)
+      ? sender.language_code : '',
+  } : { id: target, is_bot: false, first_name: SYNTHETIC_NAME };
   if (callback) {
     if (typeof callback.id !== 'string' || callback.id.length < 1 || callback.id.length > 128 ||
         typeof callback.data !== 'string' || !/^(?:confirm|cancel):ORD-[A-Z0-9-]{3,60}$/i.test(callback.data)) return null;
-    return { update_id: raw.update_id, callback_query: {
+    return { chatId: target, update: { update_id: raw.update_id, callback_query: {
       id: callback.id, data: callback.data, from, message: { chat, message_id: message.message_id },
-    } };
+    } } };
   }
-  return { update_id: raw.update_id, message: {
+  return { chatId: target, update: { update_id: raw.update_id, message: {
     chat, from, message_id: message.message_id,
     text: typeof message.text === 'string' ? message.text.slice(0, 500) : '',
-  } };
+  } } };
 }
 
 export function stripHostedTelegramFields(input) {
@@ -100,37 +116,82 @@ export function stripHostedTelegramFields(input) {
 }
 
 export function createHostedTelegramWebhook({
+  mode = 'sample',
   env = process.env,
   fetchImpl = globalThis.fetch,
   botFactory = createTelegramBot,
   registerNotifier = setOrderStatusNotifier,
   listCatalog = listActiveCatalog,
+  onProductDemand,
+  updateReminderPreference = async ({ chatId, userId, optOut }) => {
+    const result = await Customer.updateOne(
+      { telegramChatId: chatId, telegramUserId: userId },
+      { $set: { telegramReminderOptOut: optOut } },
+    );
+    return result.matchedCount === 1;
+  },
+  contextStore,
+  receiptStore,
+  ownsOrder = ({ orderId, chatId }) => Order.exists({
+    orderId, shopKey: 'primary', source: 'telegram',
+    'telegram.chatId': chatId, 'telegram.userId': chatId,
+  }),
+  knownCustomer = ({ customerId, chatId }) => Customer.exists({
+    id: customerId, telegramChatId: chatId, telegramUserId: chatId,
+  }),
 } = {}) {
-  if (env.DEMO_TELEGRAM_WEBHOOK_ENABLED !== '1') return null;
-  const allowedChat = String(env.DEMO_TELEGRAM_CHAT_ID || '').trim();
-  const secret = String(env.DEMO_TELEGRAM_WEBHOOK_SECRET || '');
+  if (mode !== 'sample' && mode !== 'production') throw new Error('Unsupported hosted Telegram mode.');
+  const production = mode === 'production';
+  if (env[production ? 'TELEGRAM_WEBHOOK_ENABLED' : 'DEMO_TELEGRAM_WEBHOOK_ENABLED'] !== '1') return null;
+  const allowedChat = production ? '' : String(env.DEMO_TELEGRAM_CHAT_ID || '').trim();
+  const secret = String(env[production ? 'TELEGRAM_WEBHOOK_SECRET' : 'DEMO_TELEGRAM_WEBHOOK_SECRET'] || '');
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
-  if (!CHAT_ID.test(allowedChat) || !SECRET.test(secret) || !TOKEN.test(token)) {
-    throw new Error('Hosted Telegram webhook requires a valid DEMO_TELEGRAM_CHAT_ID, DEMO_TELEGRAM_WEBHOOK_SECRET and TELEGRAM_BOT_TOKEN.');
+  if (!SECRET.test(secret) || !TOKEN.test(token) || (!production && !CHAT_ID.test(allowedChat))) {
+    throw new Error(production
+      ? 'Hosted Telegram requires valid TELEGRAM_WEBHOOK_SECRET and TELEGRAM_BOT_TOKEN.'
+      : 'Hosted Telegram webhook requires a valid DEMO_TELEGRAM_CHAT_ID, DEMO_TELEGRAM_WEBHOOK_SECRET and TELEGRAM_BOT_TOKEN.');
   }
-  if (Number(allowedChat) >= 2 ** 52) {
+  if (!production && Number(allowedChat) >= 2 ** 52) {
     throw new Error('Hosted DEMO_TELEGRAM_CHAT_ID must be a private Telegram user Chat ID.');
   }
   const expected = digest(secret);
   const apiRoot = 'https://api.telegram.org/bot' + token + '/';
   const inbound = express.Router();
-  let inFlight = false;
+  const scope = new AsyncLocalStorage();
+  const active = new Set();
+  const perChat = new Map();
+  const receipts = production ? receiptStore || createHostedTelegramReceipts({ key: token }) : null;
+  let globalStart = 0, globalCount = 0;
+
+  function limit(chatId) {
+    if (!production) return true;
+    const now = Date.now();
+    if (now - globalStart >= 60_000) {
+      globalStart = now;
+      globalCount = 0;
+      perChat.clear();
+    }
+    const count = perChat.get(chatId) || 0;
+    if (count >= 16 || globalCount >= 120) return false;
+    perChat.set(chatId, count + 1);
+    globalCount += 1;
+    return true;
+  }
 
   async function relay(url, options) {
     const method = String(url).startsWith(apiRoot) ? String(url).slice(apiRoot.length) : '';
     if (method !== 'sendMessage' && method !== 'answerCallbackQuery') {
-      throw new Error('Unsupported demo Telegram API method.');
+      throw new Error('Unsupported hosted Telegram API method.');
     }
     const body = JSON.parse(options.body);
     if (method === 'sendMessage') {
-      if (String(body.chat_id) !== SYNTHETIC_CHAT_ID) throw new Error('Unexpected demo Telegram destination.');
-      body.chat_id = allowedChat;
+      const destination = String(body.chat_id);
+      if (!production && destination !== SYNTHETIC_CHAT_ID) throw new Error('Unexpected Telegram destination.');
+      if (production && destination !== scope.getStore()) throw new Error('Unexpected Telegram destination.');
+      body.chat_id = production ? destination : allowedChat;
       body.link_preview_options = { is_disabled: true };
+    } else if (production && !scope.getStore()) {
+      throw new Error('Telegram callback outside private chat.');
     }
     return fetchImpl(url, { ...options, body: JSON.stringify(body), signal: AbortSignal.timeout(6500) });
   }
@@ -139,9 +200,15 @@ export function createHostedTelegramWebhook({
     token,
     fetchImpl: relay,
     listCatalog,
-    parseMessage: createCatalogDemoParser({ listCatalog }),
+    parseMessage: production ? createHostedCatalogParser({ listCatalog }) : createCatalogDemoParser({ listCatalog }),
     interpretConversation: async () => null,
     shoppingMemoryEnabled: false,
+    ...(production ? {
+      chatContext: contextStore || createHostedTelegramContext({ key: token }),
+      authorizeCallbackOrder: ownsOrder,
+      onProductDemand,
+      updateReminderPreference,
+    } : {}),
     logger: { log() {}, warn() {}, error() {} },
   });
 
@@ -153,45 +220,57 @@ export function createHostedTelegramWebhook({
     if (!req.is('application/json')) return res.status(415).json({ ok: false });
     return next();
   }, express.json({ limit: '32kb' }), async (req, res) => {
-    const supplied = trustedOwnerUpdate(req.body, allowedChat);
+    const supplied = trustedUpdate(req.body, { production, allowedChat });
     if (!supplied) return res.json({ ok: true });
-    // Telegram should use max_connections=1, but also guard simultaneous deliveries here.
-    if (inFlight) {
+    const { chatId, update } = supplied;
+    if (active.has(chatId) || active.size >= (production ? 8 : 1)) {
       res.set('Retry-After', '2');
       return res.status(503).json({ ok: false });
     }
-    inFlight = true;
+    if (!limit(chatId)) {
+      // Drop bursts rather than asking Telegram to keep retrying an abusive chat.
+      return res.json({ ok: true });
+    }
+    active.add(chatId);
+    let claimed = false;
     try {
-      await bot.handleUpdate(supplied);
+      if (receipts) {
+        claimed = await receipts.claim(update.update_id);
+        if (!claimed) return res.json({ ok: true });
+      }
+      await scope.run(chatId, () => bot.handleUpdate(update));
       return res.json({ ok: true });
     } catch {
+      if (claimed) {
+        await receipts.release(update.update_id).catch(() => {});
+        bot.resetFailedUpdate?.(update);
+      }
       return res.status(503).json({ ok: false });
     } finally {
-      inFlight = false;
+      active.delete(chatId);
     }
   });
   inbound.use((error, _req, res, _next) => res
     .status(error?.type === 'entity.too.large' ? 413 : 400).json({ ok: false }));
 
   const labels = Object.freeze({
-    accepted: 'Accepted by the demo shop.',
-    rejected: 'Not accepted by the demo shop.',
-    completed: 'Completed. Thanks for trying the Khatabook demo!',
+    accepted: 'Accepted by the shop.',
+    rejected: 'Not accepted by the shop.',
+    completed: 'Completed. Thank you for shopping with us!',
     cancelled: 'Cancelled.',
-    awaiting_confirmation: 'The price changed. Send “total” to view the new quotation and confirm again.',
+    awaiting_confirmation: 'The price changed. Send "total" to view the new quotation and confirm again.',
   });
   async function notifyStatus(order) {
-    if (order?.source !== 'telegram' || order.telegram?.chatId !== SYNTHETIC_CHAT_ID ||
-        order.telegram?.userId !== SYNTHETIC_CHAT_ID || !ORDER_REFERENCE.test(order.orderId || '') ||
-        !Object.hasOwn(labels, order.status)) return false;
-    // An anonymous dashboard visitor can never send their custom order note to Telegram.
-    const response = await relay(apiRoot + 'sendMessage', {
+    const chatId = order?.telegram?.chatId;
+    if (order?.source !== 'telegram' || order.telegram?.userId !== chatId ||
+        !ORDER_REFERENCE.test(order.orderId || '') || !Object.hasOwn(labels, order.status) ||
+        (production ? (!CHAT_ID.test(chatId) || Number(chatId) >= 2 ** 52) : chatId !== SYNTHETIC_CHAT_ID)) return false;
+    if (production && (!order.customerId || !await knownCustomer({ customerId: order.customerId, chatId }))) return false;
+    // A dashboard status change does not relay arbitrary custom notes.
+    const response = await scope.run(chatId, () => relay(apiRoot + 'sendMessage', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: SYNTHETIC_CHAT_ID,
-        text: 'Demo order ' + order.orderId + ': ' + labels[order.status],
-      }),
-    });
+      body: JSON.stringify({ chat_id: chatId, text: 'Order ' + order.orderId + ': ' + labels[order.status] }),
+    }));
     if (!response.ok) return false;
     const body = await response.json().catch(() => null);
     return body?.ok === true;

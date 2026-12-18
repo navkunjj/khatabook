@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './Icons';
 import { WorkspaceNotice } from './Modals';
+import { formatIndiaDateTime } from '../utils/businessTime';
+import { telegramHandle } from '../utils/customerContact';
 
 const OPEN_ORDER_STATUSES = ['awaiting_confirmation', 'pending', 'accepted'];
 const STATUS_TABS = [
@@ -37,21 +39,7 @@ function fmtPrice(val) {
   return `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(val) || 0)}`;
 }
 
-function formatOrderTime(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'Asia/Kolkata',
-  })
-    .format(date)
-    .replace(',', '');
-}
+const formatOrderTime = formatIndiaDateTime;
 
 function customerDisplayName(order, linkedCustomer) {
   return order.customerName?.trim() || linkedCustomer?.name?.trim() || 'Customer name not recorded';
@@ -61,6 +49,12 @@ function orderSourceLabel(source) {
   if (source === 'telegram') return 'Telegram';
   if (source === 'web') return 'Shop entry';
   return 'Source not recorded';
+}
+
+function orderTelegramHandle(order, linkedCustomer, privateShop) {
+  return privateShop && order.source === 'telegram'
+    ? telegramHandle(order.telegram?.username) || telegramHandle(linkedCustomer?.telegramUsername)
+    : '';
 }
 
 function khataLabel(order) {
@@ -93,12 +87,12 @@ function useDialogSync(dialogRef, isOpen, onClose) {
   }, [dialogRef, onClose]);
 }
 
-function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClose, onTransition }) {
+function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClose, onTransition, privateShop }) {
   const dlgRef = useRef(null);
   const [actionNote, setActionNote] = useState('');
   const [paymentMode, setPaymentMode] = useState('');
   const [partialAmount, setPartialAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('unknown');
+  const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentError, setPaymentError] = useState('');
 
   useDialogSync(dlgRef, Boolean(order), onClose);
@@ -109,7 +103,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
     const settled = order?.settlement;
     setPaymentMode(settled ? (settled.paidPaise === 0 ? 'udhaar' : settled.paidPaise === settled.totalPaise ? 'paid' : 'partial') : '');
     setPartialAmount(settled?.paidPaise > 0 ? String(settled.paidPaise / 100) : '');
-    setPaymentMethod(settled?.paymentMethod || 'unknown');
+    setPaymentMethod(['cash', 'upi'].includes(settled?.paymentMethod) ? settled.paymentMethod : '');
   }, [order?.orderId, order?.settlement?.revision]);
 
   const isBusy = Boolean(order && busyId === order.orderId);
@@ -127,6 +121,9 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
       if (!paymentMode) return setPaymentError('Select how the order was paid.');
       if (paymentMode === 'partial' && (!/^\d+(?:\.\d{1,2})?$/.test(partialAmount) || Number(partialAmount) <= 0 || Number(partialAmount) >= orderTotal)) {
         return setPaymentError('Enter an amount between zero and the order total.');
+      }
+      if (paymentMode !== 'udhaar' && !['cash', 'upi'].includes(paymentMethod)) {
+        return setPaymentError('Choose Cash or UPI for the amount received.');
       }
       details = { payment: { mode: paymentMode, amount: partialAmount, method: paymentMode === 'udhaar' ? 'unknown' : paymentMethod }, revision: order.settlement?.revision || 0 };
     }
@@ -167,6 +164,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
               <div className="order-detail-cell">
                 <span className="order-detail-label">Customer</span>
                 <span className="order-detail-val">{customerDisplayName(order, linkedCustomer)}</span>
+                {orderTelegramHandle(order, linkedCustomer, privateShop) && <span className="order-cust-meta">{orderTelegramHandle(order, linkedCustomer, privateShop)}</span>}
                 {linkedCustomer && onViewHisaab ? (
                   <button className="link-btn order-khata-link" type="button" onClick={() => onViewHisaab(linkedCustomer)}>
                     View hisaab
@@ -267,8 +265,8 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                         <div className="field">
                           <label className="field-label" htmlFor="order-payment-method">Payment received by</label>
                           <select id="order-payment-method" value={paymentMethod} disabled={isBusy}
-                            onChange={(e) => setPaymentMethod(e.target.value)}>
-                            <option value="unknown">Not recorded</option>
+                            required onChange={(e) => { setPaymentMethod(e.target.value); setPaymentError(''); }}>
+                            <option value="">Choose Cash or UPI</option>
                             <option value="cash">Cash</option>
                             <option value="upi">UPI / digital</option>
                           </select>
@@ -282,6 +280,9 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                         </div>
                       )}
                     </div>
+                    {order.status === 'completed' && order.settlement?.paidPaise > 0 && !paymentMethod && (
+                      <p className="order-cust-meta">Method not recorded. Select Cash or UPI to classify this receipt.</p>
+                    )}
                     {paymentMode && <p>Order total: {fmtPrice(orderTotal)} · Remaining from this order: {fmtPrice(Math.max(0, orderTotal - paidNow))}</p>}
                   </>
                 )}
@@ -581,6 +582,7 @@ export function OrdersView({
   customers,
   onViewCustomerHisaab,
   sampleWorkspace,
+  privateShop = false,
 }) {
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState(null);
@@ -685,6 +687,7 @@ export function OrdersView({
               <tbody>
                 {filtered.map((order) => {
                   const linkedCustomer = customersById.get(order.customerId);
+                  const username = orderTelegramHandle(order, linkedCustomer, privateShop);
                   const isBusy = busyId === order.orderId;
                   const quotedItems = order.quotation?.priceSnapshot?.length
                     ? order.quotation.priceSnapshot
@@ -695,6 +698,7 @@ export function OrdersView({
                       <td data-label="Customer">
                         <div className="order-customer-summary">
                           <span className="order-cust-name">{customerDisplayName(order, linkedCustomer)}</span>
+                          {username && <span className="order-cust-meta">{username}</span>}
                           <span className="order-source-tag">{orderSourceLabel(order.source)}</span>
                           {linkedCustomer && onViewCustomerHisaab ? (
                             <button className="link-btn order-khata-link" type="button"
@@ -813,6 +817,7 @@ export function OrdersView({
 
       <OrderDetailsModal
         order={activeOrder}
+        privateShop={privateShop}
         linkedCustomer={customersById.get(activeOrder?.customerId)}
         onViewHisaab={onViewCustomerHisaab ? viewCustomerHisaab : undefined}
         busyId={busyId}

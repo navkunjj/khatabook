@@ -1,20 +1,46 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "${PUBLIC_DEMO_MODE:-}" != "1" ]]; then
-  printf '%s\n' 'The demo container requires PUBLIC_DEMO_MODE=1. Do not use it for real shop data.' >&2
+if [[ "${KHATABOOK_PRODUCTION_MODE:-}" == "1" ]]; then
+  if [[ "${PUBLIC_DEMO_MODE:-}" == "1" ]]; then
+    printf '%s\n' 'Private shop and public sample modes cannot be enabled together.' >&2
+    exit 78
+  fi
+  # Never accept real customer records on ephemeral storage. Railway creates
+  # the mount at runtime, not at build time.
+  if [[ "${RAILWAY_VOLUME_MOUNT_PATH:-}" != '/data/khatabook' ]] ||
+      ! awk '$5 == "/data/khatabook" { mounted = 1 } END { exit !mounted }' /proc/self/mountinfo; then
+    printf '%s\n' 'The private shop requires a Railway volume mounted at /data/khatabook.' >&2
+    exit 78
+  fi
+  export MONGODB_URI='mongodb://127.0.0.1:27017/khatabook_shop'
+  data_dir='/data/khatabook/mongo'
+else
+  if [[ "${PUBLIC_DEMO_MODE:-}" != "1" ]]; then
+    printf '%s\n' 'Explicit public sample or private shop mode is required.' >&2
+    exit 78
+  fi
+  # Keep the public sample database separate and disposable.
+  export MONGODB_URI='mongodb://127.0.0.1:27017/khatabook_demo'
+  data_dir='/tmp/khatabook-demo-db'
+  if [[ "${DEMO_TELEGRAM_WEBHOOK_ENABLED:-}" != "1" ]]; then
+    unset TELEGRAM_BOT_TOKEN
+  fi
+fi
+# Do not send customer data to external memory or LLM providers from hosting.
+unset GENIFFY_API_KEY ORDER_PARSER_API_KEY
+
+# The Railway mount starts root-owned. Limit ownership changes to our exact
+# database subdirectory; re-exec as mongodb so both children are unprivileged.
+if [[ "$(id -u)" == '0' ]]; then
+  install -d -m 0700 -o mongodb -g mongodb "$data_dir"
+  exec gosu mongodb /bin/bash "$0" "$@"
+fi
+mkdir -p "$data_dir"
+if [[ ! -w "$data_dir" ]]; then
+  printf '%s\n' 'Khatabook database directory is not writable.' >&2
   exit 78
 fi
-
-# Never allow a real store database or AI/memory keys in the public demo.
-export MONGODB_URI='mongodb://127.0.0.1:27017/khatabook_demo'
-unset GENIFFY_API_KEY ORDER_PARSER_API_KEY
-if [[ "${DEMO_TELEGRAM_WEBHOOK_ENABLED:-}" != "1" ]]; then
-  unset TELEGRAM_BOT_TOKEN
-fi
-
-data_dir='/tmp/khatabook-demo-db'
-mkdir -p "$data_dir"
 
 mongo_pid=''
 app_pid=''
