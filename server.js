@@ -1,4 +1,6 @@
-import './server/env.js';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
@@ -18,14 +20,35 @@ import { createInventoryRouter, ensureStarterCatalog } from './server/services/i
 import { createTelegramBot } from './server/services/telegramBot.js';
 import { createTelegramReminderRouter } from './server/services/telegramReminders.js';
 import { getCustomerLedger, recordManualLedgerEntry } from './server/services/bookkeeping.js';
+import { createHostedAccess, getHostedDemoDatabase } from './server/services/hostedAccess.js';
 
+const hostedDemo = process.env.NODE_ENV === 'production';
+const publicDemo = hostedDemo && process.env.PUBLIC_DEMO_MODE === '1';
+// Hosted production uses only provider environment variables, never local .env files.
+if (!hostedDemo) await import('./server/env.js');
+
+const hostedAccess = hostedDemo ? createHostedAccess() : null;
+const demoDatabase = hostedDemo ? getHostedDemoDatabase() : null;
 const app = express();
-const port = process.env.PORT || 5000;
-const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/khatabook';
-const telegramBot = createTelegramBot();
+const port = Number(process.env.PORT || 5000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.');
+const mongoUri = demoDatabase?.uri || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/khatabook';
+const distPath = fileURLToPath(new URL('./dist/', import.meta.url));
+const indexPath = resolve(distPath, 'index.html');
+if (hostedDemo && !existsSync(indexPath)) {
+  throw new Error('Production build missing: run npm run build before npm start.');
+}
+const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : {});
+const initialShop = hostedDemo
+  ? { ...INITIAL_SHOP, shopName: 'Khatabook Demo Shop', ownerName: 'Demo Operator', city: '', upi: '' }
+  : INITIAL_SHOP;
 
-app.use(cors());
-app.use(express.json({ limit: '100kb' }));
+app.disable('x-powered-by');
+if (!hostedDemo) app.use(cors());
+// A deliberately tiny, unprivileged health check for the hosting provider.
+app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+if (hostedDemo) app.use(hostedAccess.middleware);
+app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
 
 const shopSchema = new mongoose.Schema(
   {
@@ -44,25 +67,34 @@ function dateLabel(now = new Date()) {
 function txTimestamp(now = new Date()) { return now.getTime(); }
 function isToday(now) { return now.toDateString() === new Date().toDateString(); }
 async function ensureSeedData() {
-  await Shop.updateOne({ key: 'primary' }, { $setOnInsert: { key: 'primary', ...INITIAL_SHOP } }, { upsert: true });
+  await Shop.updateOne({ key: 'primary' }, { $setOnInsert: { key: 'primary', ...initialShop } }, { upsert: true });
   await ensureStarterCatalog({ shopKey: 'primary' });
+  if (publicDemo) {
+    await Customer.updateOne({ id: 'demo-customer' }, { $setOnInsert: {
+      id: 'demo-customer', name: 'Demo Customer', phone: '0000000001',
+      balance: 0, lastTx: 'Synthetic demo account', history: [],
+    } }, { upsert: true });
+  }
 }
 async function dashboard(res) {
   const [shop, customers] = await Promise.all([Shop.findOne({ key: 'primary' }).lean(), Customer.find().lean()]);
-  res.json({ shop: { ...INITIAL_SHOP, ...shop }, customers });
+  res.json({ shop: { ...initialShop, ...shop }, customers, ...(publicDemo ? { demoMode: 'public' } : {}) });
 }
 
-app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
 app.get('/api/dashboard', async (_req, res, next) => { try { await dashboard(res); } catch (error) { next(error); } });
 app.post('/api/customers', async (req, res, next) => {
   try {
     const { name, phone, opening = 0, openingType = 'udhaar' } = req.body;
     if (!name?.trim() || !phone?.trim()) return res.status(400).json({ message: 'Customer name and mobile number are required.' });
+    if (publicDemo && !/^0000000\d{3}$/.test(phone.trim())) {
+      return res.status(400).json({ message: 'Use a dummy number such as 0000000002 in this public demo.' });
+    }
     if (!['udhaar', 'jama'].includes(openingType)) return res.status(400).json({ message: 'Invalid opening balance type.' });
     const amount = Math.max(0, Number(opening) || 0);
     const now = new Date(); const ts = txTimestamp(now);
     const history = amount ? [{ id: `t-${ts}`, date: dateLabel(now), ts, type: openingType, amount, note: 'Opening balance', isToday: isToday(now) }] : [];
-    const customer = await Customer.create({ id: `c-${ts}`, name: name.trim(), phone: phone.trim(), balance: openingType === 'udhaar' ? amount : -amount, lastTx: amount ? `${dateLabel(now)} · ${openingType === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(amount)}` : 'Added today', history });
+    const customer = await Customer.create({ id: `c-${ts}`, name: name.trim(), phone: phone.trim(), balance: openingType === 'udhaar' ? amount : -amount, lastTx: amount ? `${dateLabel(now)} � ${openingType === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(amount)}` : 'Added today', history });
     res.status(201).json({ customer });
   } catch (error) { next(error); }
 });
@@ -85,13 +117,14 @@ app.post('/api/customers/:id/entries', async (req, res, next) => {
     const customer = await Customer.findOneAndUpdate({ id: req.params.id }, {
       $inc: { balance: type === 'udhaar' ? postedAmount : -postedAmount },
       $push: { history: { $each: [entry], $position: 0 } },
-      $set: { lastTx: `${dateLabel(now)} · ${type === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(postedAmount)}` },
+      $set: { lastTx: `${dateLabel(now)} � ${type === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(postedAmount)}` },
     }, { new: true });
     if (!customer) return res.status(404).json({ message: 'Customer was not found.' });
     res.status(201).json({ customer });
   } catch (error) { next(error); }
 });
 app.put('/api/shop', async (req, res, next) => {
+  if (publicDemo) return res.status(403).json({ message: 'Shop settings cannot be changed in the public demo.' });
   try {
     const { shopName, ownerName, city = '', upi = '', reminderLanguage = 'hinglish', reminderTone = 'polite', reminderLength = 'standard' } = req.body;
     if (!shopName?.trim() || !ownerName?.trim()) return res.status(400).json({ message: 'Shop and shopkeeper names are required.' });
@@ -100,7 +133,7 @@ app.put('/api/shop', async (req, res, next) => {
     const shop = await Shop.findOneAndUpdate({ key: 'primary' }, { $set: { shopName: shopName.trim(), ownerName: ownerName.trim(), city: city.trim(), upi: upi.trim(), reminderLanguage, reminderTone, reminderLength } }, { new: true, upsert: true, setDefaultsOnInsert: true });
     res.json({ shop });
     const preferenceChanged = !previous || previous.reminderLanguage !== reminderLanguage || previous.reminderTone !== reminderTone || previous.reminderLength !== reminderLength;
-    if (preferenceChanged) {
+    if (!hostedDemo && preferenceChanged) {
       void syncShopReminderPreferences({ reminderLanguage, reminderTone, reminderLength })
         .then((result) => {
           if (!result.synced) console.warn('Geniffy reminder preference mirror skipped:', result.reason);
@@ -109,6 +142,13 @@ app.put('/api/shop', async (req, res, next) => {
     }
   } catch (error) { next(error); }
 });
+
+if (hostedDemo) {
+  app.use('/api/memory', (_req, res) => res.status(503).json({
+    code: 'DEMO_INTEGRATION_DISABLED',
+    message: 'External memory is disabled in the hosted demo.',
+  }));
+}
 
 app.get('/api/memory/session', async (_req, res) => {
   const session = await getSessionMemory();
@@ -137,17 +177,53 @@ app.delete('/api/memory/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+if (publicDemo) {
+  app.post('/api/orders', (req, res, next) => {
+    const { customerPhone, telegram, telegramChatId, telegramUserId } = req.body || {};
+    if ((customerPhone && (typeof customerPhone !== 'string' || !/^0000000\d{3}$/.test(customerPhone.trim()))) ||
+        telegram || telegramChatId || telegramUserId) {
+      return res.status(400).json({ message: 'Use a synthetic customer and dummy phone only. Telegram is disabled in this demo.' });
+    }
+    return next();
+  });
+  app.post('/api/customers/:id/telegram-reminder', (_req, res) => res.status(503).json({
+    code: 'DEMO_INTEGRATION_DISABLED',
+    message: 'Telegram reminders are disabled in this public demo.',
+  }));
+}
+
 app.use('/api/orders', createOrderRouter());
 app.use('/api/products', createInventoryRouter());
-app.use('/api/customers', createTelegramReminderRouter({ telegramBot }));
+app.use('/api/customers', createTelegramReminderRouter({
+  telegramBot,
+  ...(hostedDemo ? { allowHostedRequest: hostedAccess.allowTelegramReminder } : {}),
+}));
 app.get('/api/customers/:id/ledger', async (req, res, next) => { try { res.json({ transactions: await getCustomerLedger(req.params.id) }); } catch (error) { next(error); } });
 app.post('/api/customers/:id/ledger', async (req, res, next) => { try { const transaction = await recordManualLedgerEntry({ ...req.body, customerId: req.params.id }); res.status(201).json({ transaction }); } catch (error) { next(error); } });
 
+if (hostedDemo) {
+  app.use('/api', (_req, res) => res.status(404).json({ message: 'API route was not found.' }));
+  // Global auth runs before any built assets or HTML are served.
+  app.use(express.static(distPath, { index: false, cacheControl: false }));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/assets/') || !req.accepts('html')) {
+      return res.status(404).end();
+    }
+    return res.sendFile(indexPath, { cacheControl: false }, (error) => {
+      if (error) next(error);
+    });
+  });
+}
+
 app.use((error, _req, res, _next) => {
-  console.error(error);
+  if (hostedDemo) {
+    console.error('Hosted dashboard request failed.');
+  } else {
+    console.error(error);
+  }
   const status = error.statusCode || error.status || 500;
   res.status(status).json({
-    message: status === 500 ? 'Something went wrong. Please try again.' : error.message,
+    message: status >= 500 ? 'Something went wrong. Please try again.' : error.message,
     ...(error.code ? { code: error.code } : {}),
     ...(error.order ? { order: error.order } : {}),
   });
@@ -172,13 +248,18 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 mongoose
-  .connect(mongoUri)
+  .connect(mongoUri, demoDatabase ? { dbName: demoDatabase.name, serverSelectionTimeoutMS: 12_000, maxPoolSize: 6 } : {})
   .then(async () => {
     await ensureSeedData();
-    httpServer = app.listen(port, () => console.log(`Khatabook API running on ${port}`));
-    telegramBot.start();
+    const ready = () => console.log(`Khatabook ${publicDemo ? 'public demo' : hostedDemo ? 'private demo' : 'API'} running on ${port}`);
+    httpServer = hostedDemo ? app.listen(port, '0.0.0.0', ready) : app.listen(port, ready);
+    if (!hostedDemo) telegramBot.start();
   })
   .catch((error) => {
-    console.error('Could not connect to MongoDB:', error.message);
+    if (hostedDemo) {
+      console.error('Could not connect to the isolated demo database or initialize the demo catalog. Check provider database configuration.');
+    } else {
+      console.error('Could not connect to MongoDB:', error.message);
+    }
     process.exit(1);
   });

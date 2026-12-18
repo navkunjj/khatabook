@@ -17,6 +17,7 @@ import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
 
 export default function App() {
   const [shop, setShop] = useState(INITIAL_SHOP);
+  const [publicDemo, setPublicDemo] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [activeView, setActiveView] = useState('overview');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
@@ -102,8 +103,9 @@ export default function App() {
     let active = true;
     khataApi
       .getDashboard()
-      .then(({ shop: savedShop, customers: savedCustomers }) => {
+      .then(({ shop: savedShop, customers: savedCustomers, demoMode }) => {
         if (!active) return;
+        setPublicDemo(demoMode === 'public');
         setShop(savedShop);
         setCustomers(savedCustomers);
         setSelectedCustomerId(savedCustomers[0]?.id || '');
@@ -427,7 +429,12 @@ export default function App() {
           />
 
           <main className="main-content" id="main-content">
-            {isLoading && <div className="sync-banner" role="status">Loading your khata…</div>}
+            {publicDemo && (
+              <div className="sync-banner" role="status">
+                Public buildathon demo � Changes are shared and reset on redeploy. Use sample names and dummy numbers like 0000000002. Don't enter real customer or payment details.
+              </div>
+            )}
+            {isLoading && <div className="sync-banner" role="status">Loading your khata.</div>}
             {!isLoading && syncMessage && <div className="sync-banner" role="status">{syncMessage}</div>}
             {activeView === 'overview' && (
               <OverviewView

@@ -27,6 +27,7 @@ const loadLinkedCustomer = (id) =>
 
 export function createTelegramReminderHandler({
   telegramBot,
+  allowHostedRequest,
   loadCustomer = loadLinkedCustomer,
   clock = Date.now,
 } = {}) {
@@ -37,7 +38,10 @@ export function createTelegramReminderHandler({
   const fail = (res, status, code, message) => res.status(status).json({ code, message });
 
   return async function sendTelegramReminder(req, res, next) {
-    if (!requestIsLocal(req)) {
+    const permitted = typeof allowHostedRequest === 'function'
+      ? allowHostedRequest(req, res) === true
+      : requestIsLocal(req);
+    if (!permitted) {
       return fail(res, 403, 'TELEGRAM_LOCAL_ONLY', 'Telegram reminders can only be sent from the local shop dashboard.');
     }
 
@@ -62,7 +66,7 @@ export function createTelegramReminderHandler({
         return fail(res, 409, 'TELEGRAM_NOT_LINKED', 'This customer has no linked private Telegram chat. They can confirm an order with the shop bot to link it.');
       }
       if (!telegramBot?.isConfigured()) {
-        return fail(res, 503, 'TELEGRAM_UNAVAILABLE', 'The shop’s Telegram bot is not configured.');
+        return fail(res, 503, 'TELEGRAM_UNAVAILABLE', 'The shop's Telegram bot is not configured.');
       }
 
       const now = clock();
