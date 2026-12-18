@@ -350,6 +350,7 @@ export function createTelegramBot({
   // Phase 3 inventory quotation dependencies
   parseMessage = null,
   interpretConversation = interpretShopQuestion,
+  generateConversation = null,
   chatContext = createChatContext(),
   repeatCart = getRepeatOrderCart,
   shoppingMemory = customerShoppingMemory,
@@ -849,6 +850,17 @@ export function createTelegramBot({
       const { route, language: lang, tone } = resolveShopQuestion({
         routed, text, context, language: preferredLanguage, contextual,
       });
+      if (typeof generateConversation === 'function' && ['shop_only', 'greeting', 'thanks'].includes(route)) {
+        try {
+          const reply = await generateConversation({ text, context, catalog: await listCatalog() });
+          await remember('help', lang);
+          await sendReply(chatId, reply, messageId);
+          return { status: 'conversation_sent' };
+        } catch {
+          await sendReply(chatId, 'Sorry ji, AI chatbot abhi available nahi hai. Please thodi der baad dobara try karein.', messageId);
+          return { status: 'conversation_unavailable' };
+        }
+      }
       if (route === 'last_product') {
         const results = await lookupProducts([{ name: context.product }]);
         const exact = singleCatalogProduct(results);

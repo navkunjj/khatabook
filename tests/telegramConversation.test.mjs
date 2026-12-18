@@ -37,6 +37,21 @@ function setup(overrides = {}) {
   return { send, messages, lookups, changePrice: (next) => { price = next; } };
 }
 
+test('private conversation sends generated AI reply and reports failure honestly', async () => {
+  const { send, messages } = setup({
+    interpretConversation: async () => ({ route: 'shop_only', language: 'hinglish', tone: 'warm' }),
+    listCatalog: async () => [],
+    generateConversation: async ({ text }) => {
+      if (text === 'fail') throw new Error('provider unavailable');
+      return 'Bilkul bhai, batao kya chahiye?';
+    },
+  });
+  assert.equal((await send('Kaise ho bhai?')).status, 'conversation_sent');
+  assert.match(messages.at(-1).text, /batao kya chahiye/);
+  assert.equal((await send('fail')).status, 'conversation_unavailable');
+  assert.match(messages.at(-1).text, /available nahi/);
+});
+
 test('natural follow-up uses the same catalog item but pulls fresh price and stock', async () => {
   const { send, messages, lookups, changePrice } = setup();
   await send('Rice ka price?');

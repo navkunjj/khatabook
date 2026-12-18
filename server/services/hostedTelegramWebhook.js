@@ -3,6 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Customer } from '../models/Customer.js';
 import { Order } from '../models/Order.js';
 import { createHostedCatalogParser } from './hostedTelegramCatalog.js';
+import { createOrderParser } from './orderParser.js';
+import { generateShopConversation, interpretShopQuestion } from './telegramConversation.js';
+import { createLlmProvider } from './llmProvider.js';
 import { createHostedTelegramContext, createHostedTelegramReceipts } from './hostedTelegramContext.js';
 import express from 'express';
 import { createTelegramBot } from './telegramBot.js';
@@ -161,6 +164,7 @@ export function createHostedTelegramWebhook({
   const active = new Set();
   const perChat = new Map();
   const receipts = production ? receiptStore || createHostedTelegramReceipts({ key: token }) : null;
+  const fallbackParser = production ? createHostedCatalogParser({ listCatalog }) : null;
   let globalStart = 0, globalCount = 0;
 
   function limit(chatId) {
@@ -200,8 +204,16 @@ export function createHostedTelegramWebhook({
     token,
     fetchImpl: relay,
     listCatalog,
-    parseMessage: production ? createHostedCatalogParser({ listCatalog }) : createCatalogDemoParser({ listCatalog }),
-    interpretConversation: async () => null,
+    parseMessage: production
+      ? async (text, options) => {
+        try { return await createOrderParser({ env }).parseMessage(text); }
+        catch { return fallbackParser(text, options); }
+      }
+      : createCatalogDemoParser({ listCatalog }),
+    interpretConversation: production
+      ? (input) => interpretShopQuestion({ ...input, provider: createLlmProvider({ env }) })
+      : async () => null,
+    ...(production ? { generateConversation: (input) => generateShopConversation({ ...input, provider: createLlmProvider({ env }) }) } : {}),
     shoppingMemoryEnabled: false,
     ...(production ? {
       chatContext: contextStore || createHostedTelegramContext({ key: token }),
