@@ -173,11 +173,14 @@ test('public writes have a bounded shared budget, while reads still work', () =>
   assert.equal(request(guard, 'GET').state.next, true);
 });
 
-test('login-free production cannot use external MongoDB or cloud database credentials', () => {
+test('hosted Atlas requires a named database and local demo remains isolated', () => {
   const vars = { PUBLIC_DEMO_MODE: '1' };
+  assert.equal(getHostedDemoDatabase({
+    ...vars, MONGODB_URI: 'mongodb+srv://example.test/khatabook_atlas',
+  }).name, 'khatabook_atlas');
   assert.throws(() => getHostedDemoDatabase({
-    ...vars, MONGODB_URI: 'mongodb+srv://example.test/khatabook_demo',
-  }), /loopback MongoDB/);
+    ...vars, MONGODB_URI: 'mongodb+srv://example.test/',
+  }), /database name/);
   assert.throws(() => getHostedDemoDatabase({
     ...vars, MONGODB_URI: 'mongodb://user:pw@127.0.0.1:27017/khatabook_demo',
   }), /loopback MongoDB/);

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Use the externally configured Atlas database without starting or replacing it
+# with the disposable in-container database.
+if [[ "${PUBLIC_DEMO_MODE:-}" == "1" && "${MONGODB_URI:-}" == mongodb+srv://* ]]; then
+  unset GENIFFY_API_KEY ORDER_PARSER_API_KEY
+  exec node --max-old-space-size=96 --use-system-ca /app/scripts/start.js
+fi
+
 if [[ "${KHATABOOK_PRODUCTION_MODE:-}" == "1" ]]; then
   if [[ "${PUBLIC_DEMO_MODE:-}" == "1" ]]; then
     printf '%s\n' 'Private shop and public sample modes cannot be enabled together.' >&2

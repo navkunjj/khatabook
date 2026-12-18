@@ -35,6 +35,13 @@ export function getHostedDemoDatabase(env = process.env) {
   // An explicit database name avoids falling back to a real/shop database or
   // Mongo's default. The provider database user should also be scoped to it.
   const uri = typeof env.MONGODB_URI === 'string' ? env.MONGODB_URI.trim() : '';
+  if (env.PUBLIC_DEMO_MODE === '1' && /^mongodb\+srv:\/\//u.test(uri)) {
+    let atlas;
+    try { atlas = new URL(uri); } catch { throw new Error('Invalid Atlas MONGODB_URI.'); }
+    const name = atlas.pathname.slice(1);
+    if (!atlas.hostname || !/^[A-Za-z0-9_-]+$/u.test(name)) throw new Error('Atlas MONGODB_URI must specify a database name.');
+    return { uri, name };
+  }
   const parsed = /^mongodb(?:\+srv)?:\/\/[^/?#\s]+\/(khatabook_demo(?:_[a-z0-9_]{1,50})?)(?:\?[^#\s]*)?$/u.exec(uri);
   if (!parsed) {
     throw new Error('Production requires an explicit MONGODB_URI for a separate database named khatabook_demo or khatabook_demo_<suffix>. Never use your real shop database.');

@@ -38,6 +38,7 @@ const app = express();
 const port = Number(process.env.PORT || 5000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.');
 const mongoUri = hostedDatabase?.uri || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/khatabook';
+const atlasDatabase = mongoUri.startsWith('mongodb+srv://');
 const distPath = fileURLToPath(new URL('./dist/', import.meta.url));
 const indexPath = resolve(distPath, 'index.html');
 if (hostedDemo && !existsSync(indexPath)) {
@@ -92,8 +93,8 @@ function isToday(now) { return indiaBusinessDate(now) === indiaBusinessDate(new 
 async function ensureSeedData() {
   await Shop.updateOne({ key: 'primary' }, { $setOnInsert: { key: 'primary', ...initialShop } }, { upsert: true });
   // A real shop must stock its own catalog. Never invent saleable inventory.
-  if (!privateShop) await ensureStarterCatalog({ shopKey: 'primary' });
-  if (publicDemo) {
+  if (!privateShop && !atlasDatabase) await ensureStarterCatalog({ shopKey: 'primary' });
+  if (publicDemo && !atlasDatabase) {
     await Customer.updateOne({ id: 'demo-customer' }, { $setOnInsert: {
       id: 'demo-customer', name: 'Walk-in Customer', phone: '0000000001',
       balance: 0, lastTx: 'Sample account opened', history: [],
