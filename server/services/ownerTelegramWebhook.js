@@ -73,6 +73,10 @@ export function ownerTelegramStore({ customers = Customer, drafts = OwnerTelegra
       return customers.find({ name: new RegExp('^' + escaped(name) + '$', 'iu') })
         .select('_id name balance phone telegramUsername orderCount lastTx').limit(2).lean();
     },
+    searchCustomerNames(name) {
+      return customers.find({ name: new RegExp('^' + escaped(name) + '(?=\\s|$)', 'iu') })
+        .select('name -_id').sort({ name: 1, _id: 1 }).limit(6).lean();
+    },
     async summary(now) {
       const start = new Date(indiaBusinessDate(now) + 'T00:00:00+05:30');
       const end = new Date(start.getTime() + 86400000);
@@ -207,6 +211,12 @@ export function createOwnerTelegramWebhook({
         return res.sendStatus(200);
       }
       if (/^\/start(?:@\w{1,32})?$/iu.test(input)) { await send(hint); return res.sendStatus(200); }
+      if (/^(?:hi+|hey+|hello+|namaste|namaskar|salaam|good morning|good evening|নমস্কার|হ্যালো|नमस्ते|नमस्कार)(?:\s+(?:ji|bhai|bot|there))?[!.?]*$/iu.test(input)) {
+        const reply = 'Namaste! Bataiye, aaj dukaan ke liye kya karna hai?';
+        await send(reply);
+        chat.remember(input, reply);
+        return res.sendStatus(200);
+      }
       let command = parseOwnerTelegramCommand(input);
       if (/^(?:shop status|shop ka status|shop ki summary)[.!?]?$/iu.test(input)) command = { kind: 'summary' };
       if (/^(?:customer count|total customers|kitne customers hain)[.!?]?$/iu.test(input)) command = { kind: 'customers' };
@@ -225,8 +235,22 @@ export function createOwnerTelegramWebhook({
           sales + '\nCustomers: ' + data.customerCount + '\nOpen orders: ' + data.openOrders + '\nLow/out of stock products: ' + data.lowStock);
         return res.sendStatus(200);
       }
-      if (command.kind === 'help' || command.kind === 'unsupported' || !trustedCustomerName(command.customerName)) {
-        await send(hint); return res.sendStatus(200);
+      if (command.kind === 'help') { await send(hint); return res.sendStatus(200); }
+      if (command.kind === 'chat_unavailable') {
+        await send('Abhi Gemini se reply nahi mil raha. Aap baad mein dobara try karein. Customer search aur seedhe hisaab commands abhi bhi kaam karte hain.');
+        return res.sendStatus(200);
+      }
+      if (command.kind === 'unsupported' || !trustedCustomerName(command.customerName)) {
+        await send('Aap kya karna chahte hain, thoda aur bataiye? Jaise kisi customer ko dhoondhna ya aaj ki sales dekhna.');
+        return res.sendStatus(200);
+      }
+      if (command.kind === 'customer_lookup') {
+        const matches = await store.searchCustomerNames(command.customerName);
+        if (matches.length === 0) await send('Mujhe “' + safeLabel(command.customerName) + '” se shuru hone wala koi customer nahi mila. Spelling check karke phir bhej sakte hain.');
+        else if (matches.length === 1) await send('Haan, ' + safeLabel(matches[0].name) + ' Khatabook mein listed hain.');
+        else await send('Is naam se matches mile:\n' + matches.slice(0, 5).map(row => '• ' + safeLabel(row.name)).join('\n') +
+          (matches.length > 5 ? '\nAur matches bhi hain.' : '') + '\nHisaab ke liye poora naam bhejiye.');
+        return res.sendStatus(200);
       }
       const customers = await store.findCustomers(command.customerName);
       if (customers.length !== 1) {

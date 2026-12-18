@@ -83,5 +83,9 @@ export function parseOwnerTelegramCommand(input) {
     const customerName = checkedName(match.groups.name);
     return customerName ? { kind: 'balance', customerName } : { kind: 'unsupported' };
   }
-  return { kind: 'unsupported' };
+  const matchesName =
+    /^(?:kya\s+)?([\p{L}\p{M} .’'-]{2,80}?)\s+(?:naam|nam)\s+(?:se|ka|ki|ke)\s+(?:(?:koi|ek|customer|grahak|hai|kya)\s*){1,7}$/iu.exec(text) ||
+    /^(?:find|search for|do we have)\s+(?:a\s+)?customer\s+(?:(?:named|called)\s+)?([\p{L}\p{M} .’'-]{2,80})$/iu.exec(text);
+  const customerName = matchesName && checkedName(matchesName[1]);
+  return customerName ? { kind: 'customer_lookup', customerName } : { kind: 'unsupported' };
 }

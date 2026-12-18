@@ -7,9 +7,10 @@ test('owner can read status and ledger writes require a confirmation', async () 
   const config = { ownerId: '123456', token: 'synthetic-token', secret: 'synthetic-owner-secret-for-testing-123456' };
   const messages = [];
   const prompts = [];
-  let draft; let posted = 0;
+  let draft; let posted = 0; const searched = [];
   const store = {
     summary: async () => ({ customerCount: 2, completed: 1, salesPaise: 5000, openOrders: 0, lowStock: 0 }),
+    searchCustomerNames: async (name) => { searched.push(name); return name.toLowerCase() === 'rohan' ? [{ name: 'Rohan Kumar' }] : []; },
     findCustomers: async () => [{ _id: 'fixture', name: 'Rohan Kumar', balance: 0 }],
     preview: async (id, value) => (draft = { ...value, _id: id }),
     claim: async () => draft,
@@ -18,6 +19,7 @@ test('owner can read status and ledger writes require a confirmation', async () 
   const app = express();
   app.use(createOwnerTelegramWebhook({ config, store, interpretQuestion: async (text, _provider, { history }) => {
       prompts.push({ text, history });
+      if (text === 'can you chat?') return { kind: 'chat_unavailable' };
       return { kind: 'chat', reply: 'Keep everyday items near the front.' };
     },
     fetchImpl: async (_url, options) => { messages.push(JSON.parse(options.body)); return Response.json({ ok: true }); } }));
@@ -29,6 +31,19 @@ test('owner can read status and ledger writes require a confirmation', async () 
     await post(message(1, 555, 'shop status'));
     assert.equal(messages.length, 0);
     assert.equal(prompts.length, 0);
+    await post(message(9, 123456, 'hey'));
+    assert.match(messages.at(-1).text, /Namaste/);
+    assert.doesNotMatch(messages.at(-1).text, /Try:|Confirm dabane/);
+    await post(message(10, 123456, 'rohan nam se koi hai kya customer'));
+    assert.match(messages.at(-1).text, /Rohan Kumar.*listed/);
+    await post(message(11, 123456, 'harsh nam ka hai?'));
+    assert.match(messages.at(-1).text, /nahi mila/);
+    assert.deepEqual(searched, ['rohan', 'harsh']);
+    assert.equal(posted, 0);
+    await post(message(12, 123456, 'can you chat?'));
+    assert.match(messages.at(-1).text, /Gemini se reply nahi/);
+    prompts.length = 0;
+    await post(message(13, 123456, '/reset'));
     await post(message(2, 123456, 'shop status'));
     assert.match(messages.at(-1).text, /Total|sales/i);
     await post(message(3, 123456, 'Rohan Kumar ka 200 rs udhar add kr do'));
