@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import { Customer } from '../models/Customer.js';
 import { Order } from '../models/Order.js';
 import { Product } from '../models/Product.js';
+import { listActiveCatalog, lookupProductsByQuery } from './inventory.js';
+import { correctTelegramProductNames } from './telegramProductSpelling.js';
 import { fmtINR } from '../../src/data/initialKhata.js';
 import { formatIndiaDateTime, indiaBusinessDate } from '../../src/utils/businessTime.js';
 import { parseOwnerTelegramCommand } from './ownerTelegramCommands.js';
@@ -151,6 +153,7 @@ const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
 export function createOwnerTelegramWebhook({
   config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch, interpretQuestion = interpretOwnerQuestion,
   memory = createOwnerTelegramMemory({ ownerId: config?.ownerId }), loadShop = async () => null,
+  lookupProducts = lookupProductsByQuery, listCatalog = listActiveCatalog, correctProducts = correctTelegramProductNames,
 } = {}) {
   const router = express.Router();
   const proof = hash(config.secret);
@@ -251,6 +254,18 @@ export function createOwnerTelegramWebhook({
         return res.sendStatus(200);
       }
       if (!command) command = { kind: 'unsupported' };
+      if (command.kind === 'product_lookup') {
+        const parsed = await correctProducts({ intent: 'price_inquiry', items: [{ name: command.productName, quantity: '', unit: '' }] }, { lookupProducts, listCatalog });
+        if (parsed.intent === 'needs_clarification') { await send(parsed.clarificationQuestion); return res.sendStatus(200); }
+        const [result] = await lookupProducts(parsed.items);
+        if (result?.status !== 'found' || !result.matches?.length) await send('Ye product catalog mein nahi mila. Naam ya spelling dobara bataiye.');
+        else if (result.matches.length > 1) await send('Kaunsa product? ' + result.matches.map((p) => safeLabel(p.name) + ' (' + safeLabel(p.unit) + ')').join(', '));
+        else {
+          const p = result.matches[0];
+          await send(safeLabel(p.name) + ': ' + fmtINR(p.sellingPrice) + ' / ' + safeLabel(p.unit) + ', available stock: ' + Number(p.availableStock || 0) + ' ' + safeLabel(p.unit) + '.');
+        }
+        return res.sendStatus(200);
+      }
       if (command.kind === 'shop_name') {
         const name = safeLabel((await loadShop())?.shopName).trim();
         await send(name ? 'Aapki dukaan ka naam: ' + name + '.' : 'Khatabook settings mein dukaan ka naam nahi mila.');

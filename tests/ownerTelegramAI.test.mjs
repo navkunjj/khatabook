@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOwnerChatSession, interpretOwnerQuestion } from '../server/services/ownerTelegramAI.js';
 
+test('owner product questions preserve the product spelling for catalog matching', async () => {
+  const model = { generateJson: async () => ({ kind: 'product_lookup', customerName: 'sugr' }) };
+  assert.deepEqual(await interpretOwnerQuestion('sugr ka stock kitna hai', model), { kind: 'product_lookup', productName: 'sugr' });
+  assert.deepEqual(await interpretOwnerQuestion('atta ka stock kitna hai', model), { kind: 'unsupported' });
+});
+
 const provider = (value) => ({ generateJson: async () => JSON.stringify(value) });
 test('owner questions classify without inventing customer names', async () => {
   assert.deepEqual(await interpretOwnerQuestion('shop ka status?', provider({ kind: 'summary' })), { kind: 'summary' });
