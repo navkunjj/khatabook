@@ -24,7 +24,18 @@ function useDialogSync(dialogRef, isOpen, onClose) {
   }, [dialogRef, onClose]);
 }
 
-export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
+export function WorkspaceNotice({ children, phone = false }) {
+  return (
+    <p className="workspace-notice" role="note">
+      <strong>Shared sample workspace.</strong>
+      {' '}{children || (phone
+        ? 'Use sample details only, e.g. a phone number like 0000000002.'
+        : 'Use sample details only. Others can see saved changes.')}
+    </p>
+  );
+}
+
+export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspace }) {
   const dlgRef = useRef(null);
   const nameRef = useRef(null);
   const phoneRef = useRef(null);
@@ -84,6 +95,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
         </div>
 
         <div className="modal-body">
+          {sampleWorkspace && <WorkspaceNotice phone />}
           <div className="field">
             <label className="field-label" htmlFor="new-cust-name">
               Customer name
@@ -179,6 +191,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
 export function EntryModal({
   isOpen,
   initialType,
+  sampleWorkspace,
   customers,
   selectedCustomerId,
   onClose,
@@ -242,6 +255,7 @@ export function EntryModal({
         </div>
 
         <div className="modal-body">
+          {sampleWorkspace && <WorkspaceNotice />}
           <div className="field">
             <span className="field-label">What happened?</span>
             <div className="radio-pair">

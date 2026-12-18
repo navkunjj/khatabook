@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ChatIcon } from './Icons';
 import { fmtINR } from '../data/initialKhata';
 
-export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
+import { WorkspaceNotice } from './Modals';
+
+export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWorkspace }) {
   const [inlineType, setInlineType] = useState(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -124,6 +126,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
               Cancel
             </button>
           </div>
+          {sampleWorkspace && <WorkspaceNotice />}
           <div className="inline-entry-fields">
             <div className="field">
               <label className="sr-only" htmlFor="inline-amount">

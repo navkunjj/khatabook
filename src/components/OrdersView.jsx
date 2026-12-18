@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './Icons';
+import { WorkspaceNotice } from './Modals';
 
 const OPEN_ORDER_STATUSES = ['awaiting_confirmation', 'pending', 'accepted'];
 const STATUS_TABS = [
@@ -372,7 +373,7 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
   );
 }
 
-function CreateOrderModal({ isOpen, onClose, onCreateOrder }) {
+function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
   const dlgRef = useRef(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -468,6 +469,7 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder }) {
         </div>
 
         <div className="modal-body">
+          {sampleWorkspace && <WorkspaceNotice phone />}
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="order-cust-name">
@@ -583,6 +585,7 @@ export function OrdersView({
   onCreateOrder,
   onTransitionOrder,
   onInspectOrder,
+  sampleWorkspace,
 }) {
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState(null);
@@ -831,6 +834,7 @@ export function OrdersView({
 
       <CreateOrderModal
         isOpen={createOpen}
+        sampleWorkspace={sampleWorkspace}
         onClose={() => setCreateOpen(false)}
         onCreateOrder={onCreateOrder}
       />

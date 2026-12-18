@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, ChatIcon, UserPlusIcon } from './Icons';
 import { CustomerRow } from './CustomerRow';
 import { CustomerHisaab } from './CustomerHisaab';
 import { DashboardSummary } from './DashboardSummary';
+import { WorkspaceNotice } from './Modals';
 import { fmtINR } from '../data/initialKhata';
 
 export function OverviewView({
@@ -23,6 +24,7 @@ export function OverviewView({
   ledgerReady,
   ordersReady,
   inventoryReady,
+  sampleWorkspace,
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = customers.filter(
@@ -63,7 +65,6 @@ export function OverviewView({
                 <h2 className="card-title" id="recent-cust-heading">
                   Recent Customers
                 </h2>
-                <p className="card-sub">Tap any customer to open their hisaab</p>
               </div>
               <button className="link-btn" type="button" onClick={() => onNavigate('customers', 'all')}>
                 View all
@@ -104,7 +105,6 @@ export function OverviewView({
                 <h2 className="card-title" id="recent-tx-heading">
                   Recent Transactions
                 </h2>
-                <p className="card-sub">Latest Udhaar &amp; Jama entries</p>
               </div>
               <button className="link-btn" type="button" onClick={() => onNavigate('transactions')}>
                 View all
@@ -143,6 +143,7 @@ export function OverviewView({
 
         <CustomerHisaab
           customer={selectedCustomer}
+          sampleWorkspace={sampleWorkspace}
           onAddEntry={onAddEntry}
           onOpenReminder={onOpenReminder}
         />
@@ -368,7 +369,7 @@ export function RemindersView({ customers, searchQuery, onOpenReminder }) {
   );
 }
 
-export function SettingsView({ shop, onSaveShop }) {
+export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
   const [form, setForm] = useState(shop);
   const [savedMsg, setSavedMsg] = useState('');
 
@@ -402,6 +403,7 @@ export function SettingsView({ shop, onSaveShop }) {
 
       <div className="card settings-card">
         <form className="settings-form" onSubmit={handleSubmit} noValidate>
+          {sampleWorkspace && <WorkspaceNotice>Settings are read-only here.</WorkspaceNotice>}
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="set-shop-name">

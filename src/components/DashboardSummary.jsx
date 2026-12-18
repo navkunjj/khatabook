@@ -25,8 +25,8 @@ function Metric({ variant, icon, label, value, detail, action, onClick }) {
       <span className="dash-metric-top"><span className="dash-metric-icon">{icon}</span><Arrow /></span>
       <span className="dash-metric-label">{label}</span>
       <strong className="dash-metric-value num">{value}</strong>
-      <span className="dash-metric-detail">{detail}</span>
-      <span className="dash-metric-action">{action}</span>
+      {detail && <span className="dash-metric-detail">{detail}</span>}
+      <span className="sr-only">{action}</span>
     </button>
   );
 }
@@ -50,11 +50,7 @@ export function DashboardSummary({
   return (
     <div className="dash-summary">
       <header className="dash-heading">
-        <div>
-          <p className="dash-eyebrow">SHOP WORKSPACE</p>
-          <h1>Shop overview</h1>
-          <p className="dash-heading-caption">Aaj ka hisaab, orders and stock in one place.</p>
-        </div>
+        <h1>Shop overview</h1>
         <span className="dash-date">{indDate.format(new Date())} <span aria-hidden="true">&middot;</span> IST</span>
       </header>
 
@@ -62,10 +58,9 @@ export function DashboardSummary({
 
       <section className="dash-metrics" aria-label="Today's collections and outstanding balances">
         <section className="dash-cash" aria-label="Today's cash collection">
-          <div className="dash-cash-top"><span className="dash-metric-icon"><TransferIcon /></span><span className="dash-cash-tag">TODAY &middot; IST</span></div>
-          <div className="dash-cash-label">Cash collected</div>
+          <div className="dash-cash-top"><span className="dash-metric-icon"><TransferIcon /></span></div>
+          <div className="dash-cash-label">Cash collected today</div>
           <strong className="dash-cash-value num">{ledgerReady ? money(stats.cashPaise) : '\u2014'}</strong>
-          <small>{ledgerReady ? 'Recorded cash receipts, after corrections' : 'Waiting for ledger data'}</small>
           <dl className="dash-cash-breakdown">
             <div><dt>UPI</dt><dd>{ledgerReady ? money(stats.upiPaise) : '\u2014'}</dd></div>
             {ledgerReady && stats.hasUnknownMethod && <div><dt>Unmarked</dt><dd>{money(stats.unknownPaise)}</dd></div>}
@@ -73,22 +68,22 @@ export function DashboardSummary({
           </dl>
         </section>
         <Metric variant="orders" icon={<OrdersIcon />} label="Open orders" value={ordersReady ? openCount : '\u2014'}
-          detail="Awaiting confirmation, approval or fulfillment" action="Open order queue"
+          action="Open order queue"
           onClick={() => onNavigate('orders', 'open')} />
         <Metric variant="due" icon={<ArrowDownIcon />} label="Lena hai"
           value={ledgerReady ? money(stats.receivablePaise) : '\u2014'}
-          detail={ledgerReady ? `Outstanding from ${accounts(stats.receivableCount)}` : 'Waiting for ledger data'}
+          detail={ledgerReady ? accounts(stats.receivableCount) : undefined}
           action="View receivables" onClick={() => onNavigate('customers', 'lena')} />
         <Metric variant="pay" icon={<ArrowUpIcon />} label="Dena hai"
           value={ledgerReady ? money(stats.payablePaise) : '\u2014'}
-          detail={ledgerReady ? `Owed to ${accounts(stats.payableCount)}` : 'Waiting for ledger data'}
+          detail={ledgerReady ? accounts(stats.payableCount) : undefined}
           action="View payables" onClick={() => onNavigate('customers', 'dena')} />
       </section>
 
       <div className="dash-operations">
         <section className="dash-panel dash-queue" aria-labelledby="dashboard-open-heading">
           <div className="dash-panel-heading">
-            <div><p className="dash-eyebrow">FULFILLMENT</p><h2 id="dashboard-open-heading">Order queue</h2></div>
+            <h2 id="dashboard-open-heading">Order queue</h2>
             <button className="dash-text-action" type="button" onClick={() => onNavigate('orders', 'open')}>All open orders <Arrow /></button>
           </div>
           <div className="dash-stages" role="group" aria-label="Orders by stage">
@@ -107,20 +102,19 @@ export function DashboardSummary({
                 </li>
               ))}
             </ul>
-          ) : <p className="dash-panel-note">{!ordersReady ? 'Waiting for order data.' :
-            openCount ? 'Open the order queue to see pending work.' : 'No orders waiting to be processed.'}</p>}
+          ) : ordersReady && openCount === 0 && <p className="dash-panel-note">No open orders.</p>}
         </section>
 
         <section className="dash-panel dash-stock" aria-labelledby="dashboard-stock-heading">
           <div className="dash-panel-heading">
-            <div><p className="dash-eyebrow">INVENTORY</p><h2 id="dashboard-stock-heading">Stock watch</h2></div>
+            <h2 id="dashboard-stock-heading">Stock watch</h2>
             <span className="dash-stock-icon"><InventoryIcon /></span>
           </div>
           {inventoryReady ? <dl className="dash-stock-list">
             <div><dt>Out of stock</dt><dd className={out > 0 ? 'dash-stock-urgent' : ''}>{out}</dd></div>
             <div><dt>Running low</dt><dd className={low > 0 ? 'dash-stock-low' : ''}>{low}</dd></div>
             <div><dt>Active products</dt><dd>{active}</dd></div>
-          </dl> : <p className="dash-panel-note">Waiting for inventory data.</p>}
+          </dl> : null}
           <button className="dash-text-action dash-stock-action" type="button" onClick={() => onNavigate('inventory')}>Manage inventory <Arrow /></button>
         </section>
       </div>

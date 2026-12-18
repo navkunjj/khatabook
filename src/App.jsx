@@ -434,12 +434,6 @@ export default function App() {
           />
 
           <main className="main-content" id="main-content">
-            {sampleWorkspace && (
-              <p className="workspace-notice" role="note"><strong>Shared sample workspace.</strong>
-                Use sample details only. Changes are visible to others and may reset.
-              </p>
-            )}
-            {isLoading && <div className="sync-banner" role="status">Loading your khata…</div>}
             {!isLoading && syncMessage && <div className="sync-banner" role="status">{syncMessage}</div>}
             {activeView === 'overview' && (
               <OverviewView
@@ -460,6 +454,7 @@ export default function App() {
                 ledgerReady={ledgerReady}
                 ordersReady={ordersReady}
                 inventoryReady={inventoryReady}
+                sampleWorkspace={sampleWorkspace}
               />
             )}
 
@@ -515,6 +510,7 @@ export default function App() {
                 onCreateOrder={handleCreateOrder}
                 onTransitionOrder={handleTransitionOrder}
                 onInspectOrder={handleInspectOrder}
+                sampleWorkspace={sampleWorkspace}
               />
             )}
 
@@ -527,7 +523,7 @@ export default function App() {
             )}
 
             {activeView === 'settings' && (
-              <SettingsView shop={shop} onSaveShop={handleSaveShop} />
+              <SettingsView shop={shop} onSaveShop={handleSaveShop} sampleWorkspace={sampleWorkspace} />
             )}
           </main>
         </div>
@@ -535,12 +531,14 @@ export default function App() {
 
       <CustomerModal
         isOpen={customerModalOpen}
+        sampleWorkspace={sampleWorkspace}
         onClose={() => setCustomerModalOpen(false)}
         onCreateCustomer={handleCreateCustomer}
       />
 
       <EntryModal
         isOpen={entryModalState.open}
+        sampleWorkspace={sampleWorkspace}
         initialType={entryModalState.type}
         customers={customers}
         selectedCustomerId={selectedCustomerId}

@@ -13,8 +13,7 @@ export function Header({
   isLoading,
   ledgerReady,
 }) {
-  const firstName = shop.ownerName?.trim().split(/\s+/)[0];
-  const ledgerStatus = isLoading ? 'Loading ledger' : ledgerReady ? 'Shop ledger' : 'Ledger unavailable';
+  const ledgerStatus = isLoading ? 'Loading ledger' : ledgerReady ? null : 'Ledger unavailable';
 
   return (
     <header className="topbar">
@@ -32,7 +31,7 @@ export function Header({
         </button>
         <div className="header-greeting">
           <span className="header-shop">{shop.shopName}</span>
-          <span className="header-welcome">{firstName ? `Namaste, ${firstName} ji \u00b7 ` : ''}{ledgerStatus}</span>
+          {ledgerStatus && <span className="header-welcome" role="status">{ledgerStatus}</span>}
         </div>
       </div>
 
