@@ -9,3 +9,13 @@ This is a distinct mode from the public sample workspace. Do not enable both mod
 - To enable Telegram, add `TELEGRAM_WEBHOOK_ENABLED=1`, `TELEGRAM_BOT_TOKEN`, and a separate `TELEGRAM_WEBHOOK_SECRET`. Validate the hosted webhook before registering it. A Telegram bot can point at only one webhook; a separate bot can keep the existing Telegram bot connected. Never paste tokens, passwords, or raw customer chat in chat rooms or source control.
 - Verify private customer chat, quote/confirmation using known inventory, receipt method, stock demand grouping, and the sale in the authenticated dashboard. Verify data survives a planned restart and define/export backups for actual shop use.
 - Local catalog parsing is used intentionally. Unsupported wording should ask for clarification rather than inventing items, prices, stock or payments. Chat context is bounded and not sent to external memory or AI in hosting.
+
+## Separate shopkeeper Telegram bot
+
+The owner bot is an opt-in private-shop feature. It never runs in the public sample environment. It uses the same customer records as the website; the open dashboard refreshes about every 10 seconds. The customer order bot is unchanged.
+
+1. Create a **different** bot via BotFather and start a one-to-one chat with it from the shopkeeper's Telegram account.
+2. Set `OWNER_TELEGRAM_ENABLED=1`, `OWNER_TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_USER_ID` (the one shopkeeper's numeric Telegram ID), and `OWNER_TELEGRAM_WEBHOOK_SECRET` (a new random URL-safe secret of at least 32 characters). Never reuse the customer bot token or webhook secret. Keep both secrets in the server's private environment, not in Git or chat.
+3. Use Telegram's [setWebhook](https://core.telegram.org/bots/api#setwebhook) for the **owner bot only**. Set the URL to the private shop's HTTPS origin plus `/api/telegram/owner/webhook`, `allowed_updates` to `["message","callback_query"]`, and `secret_token` to the matching owner webhook secret. Verify the destination with `getWebhookInfo` before using the bot.
+
+Try `Rohan Kumar ka 200 rs udhar add kr do`, `Rohan Kumar se 200 rs cash mila`, or `Rohan Kumar ka balance batao`. Writes need a unique exact customer name and a tap on **Confirm** within five minutes. Retries cannot post the same entry twice. This version does not edit or delete past entries, create new customers, or accept arbitrary database instructions.

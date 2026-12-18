@@ -24,6 +24,7 @@ import { createHostedAccess, getHostedDemoDatabase } from './server/services/hos
 import { createHostedTelegramWebhook, stripHostedTelegramFields } from './server/services/hostedTelegramWebhook.js';
 import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
 import { getHostedShopDatabase, createOwnerDemandNotifier } from './server/services/hostedShopRuntime.js';
+import { ownerTelegramConfig, createOwnerTelegramWebhook } from './server/services/ownerTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
 const publicDemo = hostedDemo && process.env.PUBLIC_DEMO_MODE === '1';
@@ -54,6 +55,7 @@ const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
   mode: privateShop ? 'production' : 'sample',
   onProductDemand: productDemand?.record,
 }) : null;
+const ownerTelegram = ownerTelegramConfig(process.env, privateShop);
 const initialShop = hostedDemo
   ? { ...INITIAL_SHOP, shopName: 'Sharma Kirana Store', ownerName: 'Ramesh', city: '', upi: '' }
   : INITIAL_SHOP;
@@ -64,6 +66,7 @@ if (!hostedDemo) app.use(cors());
 app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
 // Telegram authenticates its webhook by a private header, independent of dashboard Origin.
 if (hostedTelegram) app.use('/api/telegram/webhook', hostedTelegram.router);
+if (ownerTelegram) app.use('/api/telegram/owner/webhook', createOwnerTelegramWebhook({ config: ownerTelegram }));
 if (hostedDemo) app.use(hostedAccess.middleware);
 app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
 // Mounted after global shopkeeper authentication; the sample site never exposes it.

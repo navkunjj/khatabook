@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const mongoBinary = process.env.KHATABOOK_SMOKE_MONGOD;
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -256,6 +256,10 @@ test('real private shop keeps its ledger and demand route private across server 
   const mongoPort = await localPort();
   const port = await localPort();
   const base = 'http://' + local + ':' + port;
+  const ownerId = 576400101;
+  const ownerSecret = 'synthetic-owner-webhook-secret-1234567890';
+  const wire = join(home, 'synthetic-telegram.jsonl');
+  const preload = join(home, 'telegram-preload.mjs');
   let mongo;
   let shop;
   const env = childEnv({
@@ -266,16 +270,29 @@ test('real private shop keeps its ledger and demand route private across server 
     PRODUCT_DEMAND_HMAC_SECRET: 'fixture-demand-secret-'.repeat(2),
     MONGODB_URI: 'mongodb://' + local + ':' + mongoPort + '/khatabook_shop',
     PORT: String(port),
+    OWNER_TELEGRAM_ENABLED: '1', OWNER_TELEGRAM_USER_ID: String(ownerId),
+    OWNER_TELEGRAM_BOT_TOKEN: '1000123456:' + 'testfixture'.repeat(3),
+    OWNER_TELEGRAM_WEBHOOK_SECRET: ownerSecret, SYNTHETIC_OWNER_WIRE: wire,
   });
   const request = (path, opts = {}) => fetch(base + path, { signal: AbortSignal.timeout(5000), ...opts });
   async function startShop() {
-    shop = launch(process.execPath, [join(root, 'scripts', 'start.js')], env);
+    shop = launch(process.execPath, ['--import', pathToFileURL(preload).href, join(root, 'scripts', 'start.js')], env);
     await waitFor(shop, async () => {
       try { return (await request('/api/health')).status === 200; } catch { return false; }
     }, 'Private shop startup failed');
   }
   try {
     await mkdir(db);
+    await writeFile(preload, [
+      "import { appendFile } from 'node:fs/promises';",
+      "const realFetch = globalThis.fetch;",
+      "globalThis.fetch = async (url, options) => {",
+      " if (!String(url).startsWith('https://api.telegram.org/bot1000123456:')) return realFetch(url, options);",
+      " await appendFile(process.env.SYNTHETIC_OWNER_WIRE, JSON.stringify({method:String(url).split('/').at(-1), body:JSON.parse(options.body)}) + '\\n');",
+      " return Response.json({ok:true});",
+      "};",
+    ].join('\n'));
+    await writeFile(wire, '');
     mongo = launch(mongoBinary, ['--bind_ip', local, '--port', String(mongoPort), '--dbpath', db,
       '--logpath', join(home, 'mongo.log')], childEnv());
     await waitFor(mongo, () => new Promise((done) => {
@@ -297,7 +314,7 @@ test('real private shop keeps its ledger and demand route private across server 
     assert.deepEqual(dashboard.customers, []);
     assert.deepEqual((await (await get('/api/products')).json()).products, []);
 
-    const body = JSON.stringify({ name: 'Private Fixture', phone: '0000000003', opening: 144, openingType: 'udhaar' });
+    const body = JSON.stringify({ name: 'Rohan Kumar', phone: '0000000003', opening: 144, openingType: 'udhaar' });
     const post = (from) => request('/api/customers', { method: 'POST',
       headers: { Authorization: auth, Origin: from, 'Content-Type': 'application/json' }, body });
     assert.equal((await post('https://foreign.example.test')).status, 403);
@@ -305,12 +322,49 @@ test('real private shop keeps its ledger and demand route private across server 
     assert.equal(create.status, 201);
     assert.equal((await create.json()).customer.balance, 144);
 
+    const ledger = async () => (await (await get('/api/dashboard')).json()).customers[0];
+    const ownerWebhook = (update, secret = ownerSecret) => request('/api/telegram/owner/webhook', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify(update),
+    });
+    const from = { id: ownerId, is_bot: false };
+    const chat = { id: ownerId, type: 'private' };
+    const command = (id, text, sender = from, target = chat) => ({ update_id: id, message: { from: sender, chat: target, message_id: id, date: Math.floor(Date.now() / 1000), text } });
+    const callback = (id, data, sender = from) => ({ update_id: id, callback_query: { id: 'cb' + id, from: sender, data, message: { chat, message_id: 91 } } });
+    const sent = async () => (await readFile(wire, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse).filter(x => x.method === 'sendMessage').map(x => x.body);
+    const credit = command(31, 'Rohan Kumar ka 200 rs udhar add kr do');
+    assert.equal((await ownerWebhook(credit, 'wrong-secret')).status, 403);
+    assert.equal((await ownerWebhook(command(30, credit.message.text, { id: ownerId + 1, is_bot: false }))).status, 200);
+    assert.equal((await ownerWebhook(command(29, credit.message.text, from, { id: ownerId, type: 'group' }))).status, 200);
+    assert.equal((await ownerWebhook({ ...credit, update_id: 301, message: { ...credit.message, date: 1 } })).status, 200);
+    assert.deepEqual(await sent(), []);
+    assert.equal((await ownerWebhook(credit)).status, 200);
+    const preview = (await sent()).at(-1);
+    assert.match(preview.text, /Rohan Kumar/);
+    assert.match(preview.text, /200/);
+    const confirm = preview.reply_markup.inline_keyboard[0][0].callback_data;
+    assert.equal((await ledger()).balance, 144);
+    assert.equal((await ownerWebhook(callback(32, confirm, { id: ownerId + 1, is_bot: false }))).status, 200);
+    assert.equal((await ledger()).balance, 144);
     await stop(shop);
     shop = null;
     await startShop();
-    const saved = (await (await get('/api/dashboard')).json()).customers;
-    assert.equal(saved.length, 1);
-    assert.equal(saved[0].balance, 144);
+    const receipts = await Promise.all([ownerWebhook(callback(33, confirm)), ownerWebhook(callback(34, confirm))]);
+    assert.deepEqual(receipts.map(r => r.status), [200, 200]);
+    const credited = await ledger();
+    assert.equal(credited.balance, 344);
+    assert.equal(credited.history.filter(row => row.id.startsWith('tg-owner-')).length, 1);
+    assert.equal(credited.history[0].amount, 200);
+    assert.equal((await ownerWebhook(command(35, 'Rohan Kumar se 200 rs cash mila'))).status, 200);
+    const cash = (await sent()).at(-1).reply_markup.inline_keyboard[0];
+    assert.equal((await ownerWebhook(callback(36, cash[0].callback_data))).status, 200);
+    const paid = await ledger();
+    assert.equal(paid.balance, 144);
+    assert.deepEqual([paid.history[0].type, paid.history[0].paymentMethod, paid.history[0].receiptPaise], ['jama', 'cash', 20000]);
+    assert.equal((await ownerWebhook(command(37, credit.message.text))).status, 200);
+    const cancelled = (await sent()).at(-1).reply_markup.inline_keyboard[0];
+    assert.equal((await ownerWebhook(callback(38, cancelled[1].callback_data))).status, 200);
+    assert.equal((await ownerWebhook(callback(39, cancelled[0].callback_data))).status, 200);
+    assert.equal((await ledger()).balance, 144);
     assert.equal((await request('/api/dashboard')).status, 401);
   } finally {
     await stop(shop);

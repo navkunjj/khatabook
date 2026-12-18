@@ -1,0 +1,213 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import express from 'express';
+import mongoose from 'mongoose';
+import { Customer } from '../models/Customer.js';
+import { fmtINR } from '../../src/data/initialKhata.js';
+import { formatIndiaDateTime } from '../../src/utils/businessTime.js';
+import { parseOwnerTelegramCommand } from './ownerTelegramCommands.js';
+
+const draftSchema = new mongoose.Schema({
+  _id: String,
+  customerId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  customerName: { type: String, required: true },
+  type: { type: String, enum: ['udhaar', 'jama'], required: true },
+  amountPaise: { type: Number, required: true },
+  paymentMethod: { type: String, enum: ['unknown', 'cash', 'upi'], required: true },
+  status: { type: String, enum: ['pending', 'confirmed', 'cancelled'], required: true },
+  expiresAt: { type: Date, required: true },
+}, { collection: 'owner_telegram_drafts', versionKey: false });
+draftSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+const OwnerTelegramDraft = mongoose.models.OwnerTelegramDraft || mongoose.model('OwnerTelegramDraft', draftSchema);
+
+const OWNER_ID = /^[1-9]\d{0,15}$/;
+const SECRET = /^[A-Za-z0-9_-]{32,256}$/;
+const TOKEN = /^\d+:[A-Za-z0-9_-]{20,100}$/;
+const UPDATE_ID = (value) => Number.isSafeInteger(value) && value >= 0;
+const DEFAULT_TTL_MS = 5 * 60_000;
+const hash = (value) => createHash('sha256').update(value).digest();
+const escaped = (value) => value.replace(/[.*+?^$\x7b\x7d()|\[\]\\]/g, '\\$&');
+
+export function ownerTelegramConfig(env = process.env, privateShop = false) {
+  if (!privateShop || env.OWNER_TELEGRAM_ENABLED !== '1') return null;
+  const token = String(env.OWNER_TELEGRAM_BOT_TOKEN ?? '').trim();
+  const secret = String(env.OWNER_TELEGRAM_WEBHOOK_SECRET ?? '').trim();
+  const ownerId = String(env.OWNER_TELEGRAM_USER_ID ?? '').trim();
+  if (!TOKEN.test(token) || !SECRET.test(secret) || !OWNER_ID.test(ownerId) ||
+      Number(ownerId) >= 2 ** 52 ||
+      token.split(':')[0] === String(env.TELEGRAM_BOT_TOKEN ?? '').trim().split(':')[0] ||
+      secret === String(env.TELEGRAM_WEBHOOK_SECRET ?? '').trim()) {
+    throw new Error('Owner Telegram requires a separate bot, a separate webhook secret, and one private owner user ID.');
+  }
+  return { token, secret, ownerId };
+}
+
+export function ownerTelegramStore({ customers = Customer, drafts = OwnerTelegramDraft } = {}) {
+  return {
+    findCustomers(name) {
+      // Literal, exact name only. Two matches are enough to detect ambiguity.
+      return customers.find({ name: new RegExp('^' + escaped(name) + '$', 'iu') })
+        .select('_id name balance').limit(2).lean();
+    },
+    async preview(id, draft) {
+      return drafts.findOneAndUpdate({ _id: id }, { $setOnInsert: draft }, { upsert: true, new: true }).lean();
+    },
+    cancel(id, now) {
+      return drafts.findOneAndUpdate({ _id: id, expiresAt: { $gt: now }, status: 'pending' },
+        { $set: { status: 'cancelled' } }, { new: true }).lean();
+    },
+    claim(id, now) {
+      return drafts.findOneAndUpdate({ _id: id, expiresAt: { $gt: now }, status: { $in: ['pending', 'confirmed'] } },
+        { $set: { status: 'confirmed' } }, { new: true }).lean();
+    },
+    async post(draft, now) {
+      const id = 'tg-owner-' + draft._id;
+      const amount = draft.amountPaise / 100;
+      const payment = draft.type === 'jama';
+      const date = formatIndiaDateTime(now);
+      const row = {
+        id, date, ts: now.getTime(), type: draft.type, amount, isToday: true,
+        note: payment ? 'Payment received via owner Telegram' : 'Udhaar added via owner Telegram',
+        ...(payment ? { paymentMethod: draft.paymentMethod, receiptPaise: draft.amountPaise } : {}),
+      };
+      // Atomic on one customer: retrying an update cannot post the same row twice.
+      const updated = await customers.findOneAndUpdate({
+        _id: draft.customerId, name: draft.customerName, history: { $not: { $elemMatch: { id } } },
+      }, {
+        $inc: { balance: payment ? -amount : amount },
+        $push: { history: { $each: [row], $position: 0 } },
+        $set: { lastTx: date + ' \u2014 ' + (payment ? 'Jama ' : 'Udhaar ') + fmtINR(amount) },
+      }, { new: true }).select('_id name balance').lean();
+      if (updated) return { customer: updated, alreadyPosted: false };
+      const previous = await customers.findOne({ _id: draft.customerId, 'history.id': id })
+        .select('_id name balance').lean();
+      return previous ? { customer: previous, alreadyPosted: true } : null;
+    },
+  };
+}
+
+const money = (amountPaise) => new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: 'INR', maximumFractionDigits: 2,
+}).format(amountPaise / 100);
+const safeLabel = (value) => String(value ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 100);
+const balanceLine = (customer) => {
+  const b = Math.round(Number(customer.balance) * 100);
+  return b > 0 ? money(b) + ' lena hai.' : b < 0 ? money(-b) + ' customer advance hai.' : 'Hisaab settled hai.';
+};
+const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
+  + 'Try: Rohan Kumar ka 200 rs udhar add kr do\n'
+  + 'Ya: Rohan Kumar se 200 rs cash mila\n'
+  + 'Balance: Rohan Kumar ka balance batao\n'
+  + 'Paise ki entry Confirm dabane ke baad hi save hogi.';
+
+export function createOwnerTelegramWebhook({
+  config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch,
+} = {}) {
+  const router = express.Router();
+  const proof = hash(config.secret);
+  const call = async (method, body) => {
+    const response = await fetchImpl('https://api.telegram.org/bot' + config.token + '/' + method, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok || (await response.json()).ok !== true) throw new Error('Telegram owner reply failed.');
+  };
+  const send = (text, replyMarkup) => call('sendMessage', {
+    chat_id: config.ownerId, text, link_preview_options: { is_disabled: true },
+    ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+  });
+  const fromOwner = (from, chat) => from?.is_bot === false && chat?.type === 'private' &&
+    String(from.id) === config.ownerId && String(chat.id) === config.ownerId;
+  const trustedCustomerName = (s) => typeof s === 'string' && s.length >= 2 && s.length <= 90 &&
+    /^[\p{L}\p{M}\p{N} .'\u2019-]+$/u.test(s);
+
+  router.post('/', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const supplied = req.get('x-telegram-bot-api-secret-token') || '';
+    if (!SECRET.test(supplied) || !timingSafeEqual(proof, hash(supplied))) return res.sendStatus(403);
+    return next();
+  }, express.json({ limit: '24kb' }), async (req, res) => {
+    const update = req.body;
+    if (!UPDATE_ID(update?.update_id) || (update.message && update.callback_query)) return res.sendStatus(200);
+    try {
+      const cb = update.callback_query;
+      if (cb) {
+        if (!fromOwner(cb.from, cb.message?.chat) || !Number.isSafeInteger(cb.message?.message_id) ||
+            cb.message.message_id <= 0 || typeof cb.id !== 'string' || cb.id.length < 1 || cb.id.length > 128 ||
+            typeof cb.data !== 'string') return res.sendStatus(200);
+        const match = /^(confirm|cancel):([a-f0-9]{32})$/.exec(cb.data);
+        if (!match) return res.sendStatus(200);
+        const [, action, id] = match;
+        // A late/duplicate callback acknowledgement must not affect the ledger operation.
+        void call('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+        const at = now();
+        if (action === 'cancel') {
+          const draft = await store.cancel(id, at);
+          await send(draft ? 'Cancelled. Koi entry save nahi hui.' : 'Ye preview active nahi hai.');
+        } else {
+          const draft = await store.claim(id, at);
+          if (!draft) {
+            await send('Ye preview expire ya cancel ho gaya. Nayi instruction bhejo.');
+          } else {
+            const result = await store.post(draft, at);
+            if (!result) await send('Customer details badal gayi hain. Koi entry save nahi hui. Dobara check karo.');
+            else {
+              const description = draft.type === 'jama' ? 'payment' : 'udhaar';
+              await send((result.alreadyPosted ? 'Already saved: ' : 'Saved: ') + money(draft.amountPaise) +
+                ' ' + description + ' for ' + safeLabel(result.customer.name) + '. ' + balanceLine(result.customer));
+            }
+          }
+        }
+        return res.sendStatus(200);
+      }
+      const message = update.message;
+      if (!fromOwner(message?.from, message?.chat) || typeof message?.text !== 'string' ||
+          !UPDATE_ID(message.message_id) || message.message_id === 0 || !UPDATE_ID(message.date)) return res.sendStatus(200);
+      const messageAge = now().getTime() - message.date * 1000;
+      if (messageAge < -60_000 || messageAge >= DEFAULT_TTL_MS) return res.sendStatus(200);
+      const command = parseOwnerTelegramCommand(message.text);
+      if (command.kind === 'help' || command.kind === 'unsupported' || !trustedCustomerName(command.customerName)) {
+        await send(hint); return res.sendStatus(200);
+      }
+      const customers = await store.findCustomers(command.customerName);
+      if (customers.length !== 1) {
+        await send(customers.length === 0 ? 'Is exact naam ka customer nahi mila. Khatabook ka poora naam bhejo.' :
+          'Is naam ke ek se zyada customers hain. Website se sahi customer select karo. Koi entry save nahi hui.');
+        return res.sendStatus(200);
+      }
+      const customer = customers[0];
+      if (command.kind === 'balance') {
+        await send(safeLabel(customer.name) + ': ' + balanceLine(customer));
+        return res.sendStatus(200);
+      }
+      if (!['add_credit', 'receive_payment'].includes(command.kind) || !Number.isSafeInteger(command.amountPaise) ||
+          command.amountPaise < 1 || command.amountPaise > 10_000_000 ||
+          !['unknown', 'cash', 'upi'].includes(command.paymentMethod)) return res.sendStatus(400);
+
+      const id = createHmac('sha256', config.secret).update('owner-draft:' + config.ownerId + ':' + update.update_id)
+        .digest('hex').slice(0, 32);
+      const at = now();
+      const draft = await store.preview(id, {
+        customerId: customer._id, customerName: customer.name, amountPaise: command.amountPaise,
+        type: command.kind === 'add_credit' ? 'udhaar' : 'jama', paymentMethod: command.paymentMethod,
+        status: 'pending', expiresAt: new Date(at.getTime() + DEFAULT_TTL_MS),
+      });
+      if (draft.status === 'pending' && draft.expiresAt > at) {
+        const paymentMethod = { cash: 'Cash', upi: 'UPI', unknown: 'Not recorded' }[draft.paymentMethod];
+        await send('Confirm entry?\nCustomer: ' + safeLabel(draft.customerName) + '\n' +
+          (draft.type === 'jama' ? 'Payment: ' : 'Udhaar: ') + money(draft.amountPaise) +
+          (draft.type === 'jama' ? '\nMethod: ' + paymentMethod : '') + '\nYe preview 5 minutes ke liye valid hai.', {
+          inline_keyboard: [[
+            { text: 'Confirm', callback_data: 'confirm:' + id },
+            { text: 'Cancel', callback_data: 'cancel:' + id },
+          ]],
+        });
+      }
+      return res.sendStatus(200);
+    } catch {
+      // Do not log chat text, names, tokens, headers or the Telegram API URL.
+      return res.sendStatus(503);
+    }
+  });
+  return router;
+}
+
