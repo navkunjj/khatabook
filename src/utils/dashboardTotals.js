@@ -1,8 +1,8 @@
+import { indiaBusinessDate } from './businessTime.js';
+
 export const OPEN_ORDER_STATUSES = ['awaiting_confirmation', 'pending', 'accepted'];
 
-const indiaDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
-});
+
 
 const paise = (value) => {
   const amount = Math.round(Number(value) * 100);
@@ -30,11 +30,11 @@ export function dashboardTotals(customers, transactions, now = new Date()) {
       result.payableCount += 1;
     }
   }
-  const today = indiaDate.format(now);
+  const today = indiaBusinessDate(now);
   for (const tx of transactions) {
     if (!Number.isFinite(tx.ts)) continue;
     const when = new Date(tx.ts);
-    if (!Number.isFinite(when.getTime()) || indiaDate.format(when) !== today) continue;
+    if (!Number.isFinite(when.getTime()) || indiaBusinessDate(when) !== today) continue;
     const amount = Number.isSafeInteger(tx.receiptPaise) ? tx.receiptPaise : legacyReceipt(tx);
     if (!amount) continue;
     if (tx.paymentMethod === 'cash') result.cashPaise += amount;

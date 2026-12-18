@@ -1,0 +1,23 @@
+.demand-view { width: 100%; max-width: 1440px; margin: 0 auto; }
+.demand-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 18px; }
+.demand-header h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); color: #172c23; letter-spacing: -.035em; }
+.demand-period { color: #435d50; border: 1px solid #dce6e0; border-radius: 100px; background: white; padding: 7px 10px; white-space: nowrap; font-size: .78rem; }
+.demand-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.demand-row, .demand-state { background: white; border: 1px solid #dce6e0; border-radius: 12px; padding: 14px 16px; }
+.demand-row { display: grid; grid-template-columns: 1fr 1.4fr; align-items: center; gap: 16px; min-width: 0; }
+.demand-product { display: flex; align-items: flex-start; flex-direction: column; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.demand-product strong { color: #172c23; font-size: .95rem; text-transform: none; }
+.demand-badge { color: #45565f; background: #eef3f5; border-radius: 5px; font-size: .72rem; font-weight: 650; padding: 3px 7px; }
+.demand-badge--out { color: #775112; background: #fff5dd; }
+.demand-badge--priority { color: #15543d; background: #e1f3e9; }
+.demand-metrics { display: grid; grid-template-columns: .7fr .7fr 1.4fr; gap: 10px; margin: 0; }
+.demand-metrics dt { margin: 0; color: #53665a; font-size: .72rem; }
+.demand-metrics dd { margin: 4px 0 0; color: #172c23; font-weight: 650; font-variant-numeric: tabular-nums; font-size: .88rem; }
+.demand-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #435d50; margin: 0; }
+.demand-retry { appearance: none; text-decoration: underline; border: 0; background: transparent; color: #136348; cursor: pointer; font: inherit; }
+@media (max-width: 600px) {
+  .demand-row { grid-template-columns: 1fr; gap: 12px; }
+  .demand-product { flex-direction: row; align-items: center; flex-wrap: wrap; }
+  .demand-metrics { padding-top: 10px; border-top: 1px solid #e9efeb; }
+}
+

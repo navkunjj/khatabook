@@ -24,7 +24,18 @@ function useDialogSync(dialogRef, isOpen, onClose) {
   }, [dialogRef, onClose]);
 }
 
-export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
+export function WorkspaceNotice({ children, phone = false }) {
+  return (
+    <p className="workspace-notice" role="note">
+      <strong>Shared sample workspace.</strong>
+      {' '}{children || (phone
+        ? 'Use sample details only, e.g. a phone number like 0000000002.'
+        : 'Use sample details only. Others can see saved changes.')}
+    </p>
+  );
+}
+
+export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspace }) {
   const dlgRef = useRef(null);
   const nameRef = useRef(null);
   const phoneRef = useRef(null);
@@ -56,14 +67,19 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
       else phoneRef.current?.focus();
       return;
     }
-    const saved = await onCreateCustomer({
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      setError('Enter a mobile number with exactly 10 digits.');
+      phoneRef.current?.focus();
+      return;
+    }
+    const result = await onCreateCustomer({
       name: cleanName,
       phone: cleanPhone,
       opening: Math.max(0, Number(opening) || 0),
       openingType,
     });
-    if (saved) onClose();
-    else setError('Could not save the customer. Please check the connection and try again.');
+    if (result.ok) onClose();
+    else setError(result.message || 'Could not save the customer. Please try again.');
   }
 
   return (
@@ -84,6 +100,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
         </div>
 
         <div className="modal-body">
+          {sampleWorkspace && <WorkspaceNotice phone />}
           <div className="field">
             <label className="field-label" htmlFor="new-cust-name">
               Customer name
@@ -109,10 +126,12 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
                 ref={phoneRef}
                 id="new-cust-phone"
                 type="tel"
-                placeholder="+91 98110 22345"
+                placeholder="10-digit mobile number"
+                inputMode="numeric"
+                maxLength={10}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                aria-invalid={error && !phone.trim() ? 'true' : undefined}
+                aria-invalid={error && !/^\d{10}$/.test(phone.trim()) ? 'true' : undefined}
                 required
               />
             </div>
@@ -179,6 +198,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer }) {
 export function EntryModal({
   isOpen,
   initialType,
+  sampleWorkspace,
   customers,
   selectedCustomerId,
   onClose,
@@ -242,6 +262,7 @@ export function EntryModal({
         </div>
 
         <div className="modal-body">
+          {sampleWorkspace && <WorkspaceNotice />}
           <div className="field">
             <span className="field-label">What happened?</span>
             <div className="radio-pair">
@@ -349,7 +370,7 @@ export function EntryModal({
   );
 }
 
-export function ReminderModal({ customer, shop, onClose, onSend }) {
+export function ReminderModal({ customer, shop, privateShop = false, onPreview, onClose, onSend }) {
   const dlgRef = useRef(null);
   const sendingRef = useRef(false);
   const [message, setMessage] = useState('');
@@ -357,19 +378,30 @@ export function ReminderModal({ customer, shop, onClose, onSend }) {
   const [isSendError, setIsSendError] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   useDialogSync(dlgRef, Boolean(customer), onClose);
   useEffect(() => {
     if (!customer) return;
-    setMessage(buildReminderMessage(customer, shop).message);
+    let active = true;
+    setMessage(privateShop ? '' : buildReminderMessage(customer, shop).message);
     setFeedback('');
     setIsSendError(false);
     setSent(false);
-  }, [customer, shop]);
+    setPreviewLoading(privateShop && Boolean(customer.telegramChatId));
+    if (privateShop && customer.telegramChatId) {
+      onPreview(customer.id).then(({ message: preview }) => {
+        if (active) setMessage(preview);
+      }).catch((error) => {
+        if (active) { setIsSendError(true); setFeedback(error.message || 'Could not load the current reminder.'); }
+      }).finally(() => { if (active) setPreviewLoading(false); });
+    }
+    return () => { active = false; };
+  }, [customer, shop, privateShop, onPreview]);
 
   async function sendReminder(e) {
     e.preventDefault();
-    if (!customer?.telegramChatId || !message.trim() || sendingRef.current || sent) return;
+    if (!customer?.telegramChatId || !message.trim() || previewLoading || sendingRef.current || sent) return;
     sendingRef.current = true;
     setSending(true);
     setIsSendError(false);
@@ -407,13 +439,13 @@ export function ReminderModal({ customer, shop, onClose, onSend }) {
           <div className="field">
             <label className="field-label" htmlFor="telegram-message-text">Message preview</label>
             <textarea id="telegram-message-text" rows={4} maxLength={1000} value={message}
-              disabled={sending || sent} onChange={(e) => setMessage(e.target.value)} required />
+              disabled={sending || sent || previewLoading} readOnly={privateShop} onChange={(e) => setMessage(e.target.value)} required />
           </div>
-          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{feedback}</p>
+          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{previewLoading ? 'Checking the current balance…' : feedback}</p>
         </div>
         <div className="modal-foot">
           <button className="btn btn--secondary" type="button" onClick={onClose} disabled={sending}>{sent ? 'Done' : 'Cancel'}</button>
-          <button className="btn btn--primary" type="submit" disabled={!customer?.telegramChatId || !message.trim() || sending || sent}>
+          <button className="btn btn--primary" type="submit" disabled={!customer?.telegramChatId || !message.trim() || previewLoading || sending || sent}>
             {sending ? 'Sending…' : sent ? 'Sent' : 'Send via Telegram'}
           </button>
         </div>

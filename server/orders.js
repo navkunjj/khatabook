@@ -893,12 +893,12 @@ export async function updateCompletedOrderPayment(rawOrderId, body = {}, { shopK
   const paidPaise = parseOrderPayment(body, totalPaise);
   const previousPaidPaise = order.settlement?.paidPaise || 0;
   const previousPaymentMethod = order.settlement?.paymentMethod || 'unknown';
-  const paymentMethod = parseOrderPaymentMethod(body, paidPaise, previousPaymentMethod);
+  const paymentMethod = parseOrderPaymentMethod(body, paidPaise, previousPaymentMethod, true);
   if (paidPaise === previousPaidPaise && paymentMethod === previousPaymentMethod && revision > 0) return serializeOrder(order);
   const revisionFilter = revision ? { 'settlement.revision': revision, 'settlement.synced': true } : { settlement: { $exists: false } };
   order = await Order.findOneAndUpdate({ ...filter, ...revisionFilter }, { $set: {
     settlement: { revision: revision + 1, totalPaise, paidPaise, previousPaidPaise,
-      paymentMethod, previousPaymentMethod, synced: false,
+      paymentMethod, previousPaymentMethod, receiptVersion: 2, synced: false,
       recordedAt: new Date(), note: cleanString(body.note, 200) },
   } }, { new: true }).lean();
   if (!order) throw createHttpError(409, 'Payment changed. Refresh the order before editing it.');
@@ -1044,7 +1044,8 @@ export async function transitionOrderStatus(rawOrderId, nextStatus, body = {}, {
       const paidPaise = parseOrderPayment(body, totalPaise);
       extraSet.settlement = {
         revision: 1, totalPaise, paidPaise, previousPaidPaise: 0,
-        paymentMethod: parseOrderPaymentMethod(body, paidPaise), previousPaymentMethod: 'unknown',
+        paymentMethod: parseOrderPaymentMethod(body, paidPaise, 'unknown', true),
+        previousPaymentMethod: 'unknown', receiptVersion: 2,
         synced: false, recordedAt: now, note,
       };
     }

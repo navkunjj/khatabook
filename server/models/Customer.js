@@ -11,6 +11,7 @@ const entrySchema = new mongoose.Schema(
     isToday: Boolean,
     paymentMethod: { type: String, enum: ['cash', 'upi', 'unknown'] },
     receiptPaise: { type: Number, validate: Number.isSafeInteger },
+    receiptReclassification: Boolean,
   },
   { _id: false }
 );
@@ -39,6 +40,8 @@ const customerSchema = new mongoose.Schema(
     telegramChatId: { type: String, trim: true, unique: true, sparse: true },
     telegramUserId: { type: String, trim: true, default: '' },
     telegramUsername: { type: String, trim: true, default: '' },
+    telegramReminderOptOut: { type: Boolean, default: false, select: false },
+    telegramReminderLastAttempt: { type: Date, default: null, select: false },
     source: { type: String, enum: ['manual', 'telegram'], default: 'manual' },
     orderCount: { type: Number, default: 0, min: 0 },
     lastOrderId: { type: String, trim: true, default: '' },

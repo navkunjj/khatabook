@@ -3,7 +3,10 @@ import { ArrowDownIcon, ArrowUpIcon, ChatIcon, UserPlusIcon } from './Icons';
 import { CustomerRow } from './CustomerRow';
 import { CustomerHisaab } from './CustomerHisaab';
 import { DashboardSummary } from './DashboardSummary';
+import { WorkspaceNotice } from './Modals';
 import { fmtINR } from '../data/initialKhata';
+import { formatIndiaDateTime } from '../utils/businessTime';
+import { telegramHandle } from '../utils/customerContact';
 
 export function OverviewView({
   customers,
@@ -20,59 +23,42 @@ export function OverviewView({
   onOpenEntryWithType,
   onNavigate,
   inventorySummary,
+  ledgerReady,
+  ordersReady,
+  inventoryReady,
+  sampleWorkspace,
+  privateShop = false,
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = customers.filter(
     (c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q)
   );
   const filteredTransactions = allTransactions.filter(
-    (t) => !q || `${t.customerName} ${t.note}`.toLowerCase().includes(q)
+    (t) => !t.receiptReclassification && (!q || `${t.customerName} ${t.note}`.toLowerCase().includes(q))
   );
 
   return (
     <section className="view-pane shop-workspace" aria-label="Shop overview">
       <DashboardSummary customers={customers} transactions={allTransactions} orders={orders}
-        counts={orderCounts} onNavigate={onNavigate} />
-
-      {(inventorySummary?.lowStockCount > 0 || inventorySummary?.outOfStockCount > 0) && (
-        <div className="inv-alert-banner" role="status">
-          <span>
-            Inventory alert: {inventorySummary.outOfStockCount} out-of-stock and{' '}
-            {inventorySummary.lowStockCount} low-stock product
-            {inventorySummary.lowStockCount === 1 ? '' : 's'}.
-          </span>
-          <button className="link-btn" type="button" onClick={() => onNavigate('inventory')}>
-            Manage Inventory
-          </button>
-        </div>
-      )}
-
-      <div className="quick-bar" role="group" aria-label="Quick actions">
-        <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
-          <UserPlusIcon />
-          <span>Add Customer</span>
-        </button>
-        <button
-          className="quick-btn quick-btn--out"
-          type="button"
-          onClick={() => onOpenEntryWithType('udhaar')}
-        >
-          <ArrowUpIcon />
-          <span>Give Udhaar</span>
-        </button>
-        <button
-          className="quick-btn quick-btn--in"
-          type="button"
-          onClick={() => onOpenEntryWithType('jama')}
-        >
-          <ArrowDownIcon />
-          <span>Receive Payment</span>
-        </button>
-        <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
-          <ChatIcon />
-          <span>Telegram Reminder</span>
-        </button>
-      </div>
+        counts={orderCounts} onNavigate={onNavigate} inventorySummary={inventorySummary}
+        ledgerReady={ledgerReady} ordersReady={ordersReady} inventoryReady={inventoryReady}
+        actions={(
+          <div className="quick-bar" role="group" aria-label="Quick actions">
+            <button className="quick-btn quick-btn--in" type="button" onClick={() => onOpenEntryWithType('jama')}>
+              <ArrowDownIcon /><span>Receive Payment</span>
+            </button>
+            <button className="quick-btn quick-btn--out" type="button" onClick={() => onOpenEntryWithType('udhaar')}>
+              <ArrowUpIcon /><span>Give Udhaar</span>
+            </button>
+            <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
+              <UserPlusIcon /><span>Add Customer</span>
+            </button>
+            <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
+              <ChatIcon /><span>Telegram Reminder</span>
+            </button>
+          </div>
+        )}
+      />
 
       <div className="khata-grid">
         <div className="khata-left">
@@ -82,7 +68,6 @@ export function OverviewView({
                 <h2 className="card-title" id="recent-cust-heading">
                   Recent Customers
                 </h2>
-                <p className="card-sub">Tap any customer to open their hisaab</p>
               </div>
               <button className="link-btn" type="button" onClick={() => onNavigate('customers', 'all')}>
                 View all
@@ -95,6 +80,7 @@ export function OverviewView({
                   <CustomerRow
                     key={cust.id}
                     customer={cust}
+                    privateShop={privateShop}
                     isActive={cust.id === selectedCustomer?.id}
                     onAction={onSelectCustomerHisaab}
                   />
@@ -123,7 +109,6 @@ export function OverviewView({
                 <h2 className="card-title" id="recent-tx-heading">
                   Recent Transactions
                 </h2>
-                <p className="card-sub">Latest Udhaar &amp; Jama entries</p>
               </div>
               <button className="link-btn" type="button" onClick={() => onNavigate('transactions')}>
                 View all
@@ -137,7 +122,7 @@ export function OverviewView({
                     <div className="tx-left">
                       <div className="tx-cust">{tx.customerName}</div>
                       <div className="tx-time num">
-                        {tx.date} · {tx.note}
+                        {formatIndiaDateTime(tx.ts, tx.date)} · {tx.note}
                       </div>
                     </div>
                     <div className="tx-right">
@@ -162,6 +147,8 @@ export function OverviewView({
 
         <CustomerHisaab
           customer={selectedCustomer}
+          sampleWorkspace={sampleWorkspace}
+          privateShop={privateShop}
           onAddEntry={onAddEntry}
           onOpenReminder={onOpenReminder}
         />
@@ -176,6 +163,7 @@ export function CustomersView({
   onFilterChange,
   searchQuery,
   onSelectCustomerHisaab,
+  privateShop = false,
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filtered = customers.filter((c) => {
@@ -185,7 +173,7 @@ export function CustomersView({
     if (filter === 'telegram' && !c.telegramChatId) return false;
     if (
       q &&
-      !`${c.name} ${c.phone} ${c.telegramUsername || ''} ${c.telegramChatId || ''}`
+      !`${c.name} ${c.phone} ${privateShop ? telegramHandle(c.telegramUsername) : ''}`
         .toLowerCase()
         .includes(q)
     )
@@ -231,7 +219,7 @@ export function CustomersView({
         {filtered.length > 0 ? (
           <ul className="customer-list" role="list">
             {filtered.map((cust) => (
-              <CustomerRow key={cust.id} customer={cust} onAction={onSelectCustomerHisaab} />
+              <CustomerRow key={cust.id} customer={cust} privateShop={privateShop} onAction={onSelectCustomerHisaab} />
             ))}
           </ul>
         ) : (
@@ -253,6 +241,7 @@ export function TransactionsView({
 }) {
   const q = searchQuery.trim().toLowerCase();
   const filtered = allTransactions.filter((t) => {
+    if (t.receiptReclassification) return false;
     if (filter !== 'all' && t.type !== filter) return false;
     if (q && !`${t.customerName} ${t.note}`.toLowerCase().includes(q)) return false;
     return true;
@@ -315,7 +304,7 @@ export function TransactionsView({
                     </td>
                     <td data-label="Note">{tx.note}</td>
                     <td className="num" data-label="Date & Time">
-                      {tx.date}
+                      {formatIndiaDateTime(tx.ts, tx.date)}
                     </td>
                     <td
                       className={`col-right num ${
@@ -349,7 +338,7 @@ export function TransactionsView({
   );
 }
 
-export function RemindersView({ customers, searchQuery, onOpenReminder }) {
+export function RemindersView({ customers, searchQuery, onOpenReminder, privateShop = false }) {
   const q = searchQuery.trim().toLowerCase();
   const dueList = customers
     .filter((c) => c.balance > 0)
@@ -372,6 +361,7 @@ export function RemindersView({ customers, searchQuery, onOpenReminder }) {
               <CustomerRow
                 key={cust.id}
                 customer={cust}
+                privateShop={privateShop}
                 mode="reminder"
                 onAction={onOpenReminder}
               />
@@ -387,7 +377,7 @@ export function RemindersView({ customers, searchQuery, onOpenReminder }) {
   );
 }
 
-export function SettingsView({ shop, onSaveShop }) {
+export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
   const [form, setForm] = useState(shop);
   const [savedMsg, setSavedMsg] = useState('');
 
@@ -421,6 +411,7 @@ export function SettingsView({ shop, onSaveShop }) {
 
       <div className="card settings-card">
         <form className="settings-form" onSubmit={handleSubmit} noValidate>
+          {sampleWorkspace && <WorkspaceNotice>Settings are read-only here.</WorkspaceNotice>}
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="set-shop-name">

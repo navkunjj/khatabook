@@ -10,9 +10,10 @@ export function Header({
   onOpenEntryModal,
   sidebarOpen,
   onToggleSidebar,
-  syncMessage,
+  isLoading,
+  ledgerReady,
 }) {
-  const firstName = shop.ownerName.trim().split(/\s+/)[0] || 'Ramesh';
+  const ledgerStatus = isLoading ? 'Loading ledger' : ledgerReady ? null : 'Ledger unavailable';
 
   return (
     <header className="topbar">
@@ -30,7 +31,7 @@ export function Header({
         </button>
         <div className="header-greeting">
           <span className="header-shop">{shop.shopName}</span>
-          <span className="header-welcome">Namaste, {firstName} ji · {syncMessage ? 'Syncing' : 'MongoDB connected'}</span>
+          {ledgerStatus && <span className="header-welcome" role="status">{ledgerStatus}</span>}
         </div>
       </div>
 
@@ -44,7 +45,7 @@ export function Header({
             ref={searchInputRef}
             id="customer-search"
             type="search"
-            placeholder="Search customer…"
+            placeholder="Search customers"
             autoComplete="off"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}

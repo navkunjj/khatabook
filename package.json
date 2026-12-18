@@ -4,8 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.js",
+    "dev:frontend": "vite",
     "server": "node --use-system-ca server.js",
+    "start": "node --use-system-ca scripts/start.js",
     "verify:geniffy": "node --use-system-ca scripts/verify-geniffy.js",
     "build": "vite build",
     "preview": "vite preview"

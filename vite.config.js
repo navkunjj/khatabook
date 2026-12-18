@@ -33,9 +33,13 @@ export function shopApiProxy(target = 'http://localhost:5000') {
   return { '/api': { target, changeOrigin: false } };
 }
 
+const configuredApiPort = Number(process.env.KHATABOOK_DEV_API_PORT || 5000);
+const apiPort = Number.isInteger(configuredApiPort) && configuredApiPort > 0 && configuredApiPort <= 65535
+  ? configuredApiPort : 5000;
+
 export default defineConfig({
   plugins: [localTelegramReminderProxyGate(), react()],
   server: {
-    proxy: shopApiProxy(),
+    proxy: shopApiProxy(`http://localhost:${apiPort}`),
   },
 });

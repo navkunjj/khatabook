@@ -6,7 +6,9 @@ import { Order } from '../server/models/Order.js';
 import { Customer } from '../server/models/Customer.js';
 import { LedgerTransaction } from '../server/models/LedgerTransaction.js';
 import { transitionOrderStatus, updateCompletedOrderPayment } from '../server/orders.js';
-import { parseOrderPayment } from '../server/services/bookkeeping.js';
+import { parseOrderPayment, postCompletedOrderToKhata } from '../server/services/bookkeeping.js';
+import { dashboardTotals } from '../src/utils/dashboardTotals.js';
+import { formatIndiaDateTime, indiaBusinessDate } from '../src/utils/businessTime.js';
 
 const dbName = 'khatabook_settlement_test_' + randomUUID().replaceAll('-', '');
 before(async () => {
@@ -27,7 +29,7 @@ async function fixture() {
     status: 'accepted', items: [{ name: 'Test item', quantity: '1' }], quotation: { totalAmount: 100 } });
   return { orderId, customerId };
 }
-const payment = (mode, amount) => ({ payment: { mode, amount } });
+const payment = (mode, amount) => ({ payment: { mode, amount, method: mode === 'udhaar' ? 'unknown' : 'cash' } });
 for (const [mode, amount, paid, due] of [['paid', undefined, 100, 0], ['partial', '40.25', 40.25, 59.75], ['udhaar', undefined, 0, 100]]) {
   test(mode + ' posts the purchase and payment once; repeat completion is safe', async () => {
     const { orderId, customerId } = await fixture();
@@ -98,12 +100,43 @@ test('cash/UPI receipts and method-only corrections are tracked in signed paise'
   assert.deepEqual(customer.history.map(x => [x.paymentMethod, x.receiptPaise]),
     [['upi', 4025], ['cash', -4025], ['cash', 4025], [undefined, undefined]]);
 });
-test('older or omitted methods are not counted as cash, and unsupported methods fail', async () => {
+test('new positive settlements require an explicit Cash or UPI selection', async () => {
   const { orderId, customerId } = await fixture();
-  await assert.rejects(transitionOrderStatus(orderId, 'completed', { payment: { mode: 'paid', method: 'free' } }), /Choose Cash/);
-  const completed = await transitionOrderStatus(orderId, 'completed', payment('paid'));
-  assert.equal(completed.settlement.paymentMethod, 'unknown');
+  for (const method of [undefined, 'unknown', 'free']) {
+    await assert.rejects(transitionOrderStatus(orderId, 'completed', { payment: { mode: 'paid', method } }), /Choose Cash/);
+  }
+  assert.equal((await Order.findOne({ orderId }).lean()).status, 'accepted');
+  const completed = await transitionOrderStatus(orderId, 'completed', { payment: { mode: 'paid', method: 'upi' } });
+  assert.equal(completed.settlement.paymentMethod, 'upi');
   const customer = await Customer.findOne({ id: customerId }).lean();
   assert.equal(customer.history[0].receiptPaise, 10000);
-  assert.equal(customer.history[0].paymentMethod, 'unknown');
+  assert.equal(customer.history[0].paymentMethod, 'upi');
+});
+
+test('classification preserves an existing unmarked receipt and its original India business day', async () => {
+  const { orderId, customerId } = await fixture();
+  const receiptDate = new Date('2025-02-01T20:10:00.000Z');
+  const legacy = await Order.findOneAndUpdate({ orderId }, { $set: {
+    status: 'completed', completedAt: receiptDate,
+    settlement: { revision: 1, totalPaise: 10000, paidPaise: 10000, previousPaidPaise: 0,
+      paymentMethod: 'unknown', previousPaymentMethod: 'unknown', synced: true, recordedAt: receiptDate },
+  } }, { new: true }).lean();
+  await postCompletedOrderToKhata(legacy);
+  const before = await Customer.findOne({ id: customerId }).lean();
+  assert.equal(dashboardTotals([before], before.history, receiptDate).unknownPaise, 10000);
+  assert.equal(indiaBusinessDate(receiptDate), '2025-02-02');
+  assert.match(formatIndiaDateTime(receiptDate), /02 Feb 2025.*1:40.*am IST/i);
+
+  await updateCompletedOrderPayment(orderId, { revision: 1, payment: { mode: 'paid', method: 'cash' } });
+  await updateCompletedOrderPayment(orderId, { retry: true });
+  const after = await Customer.findOne({ id: customerId }).lean();
+  assert.equal(after.balance, before.balance);
+  assert.equal(after.history.filter(row => row.receiptReclassification).length, 2);
+  const past = dashboardTotals([after], after.history, receiptDate);
+  assert.equal(past.cashPaise, 10000);
+  assert.equal(past.totalReceivedPaise, 10000);
+  assert.equal(past.unknownPaise, 0);
+  const now = dashboardTotals([after], after.history);
+  assert.equal(now.totalReceivedPaise, 0);
+  assert.equal(now.cashPaise, 0);
 });

@@ -1,0 +1,22 @@
+# Allow only application build inputs; never send .env files, work logs, or credentials.
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!server.js
+!src/
+!src/**
+!server/
+!server/**
+!scripts/
+!scripts/start.js
+!scripts/docker-demo.sh
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
+**/*.log

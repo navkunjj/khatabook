@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatIcon } from './Icons';
 import { fmtINR } from '../data/initialKhata';
+import { formatIndiaDateTime } from '../utils/businessTime';
+import { telegramHandle } from '../utils/customerContact';
 
-export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
+import { WorkspaceNotice } from './Modals';
+
+export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWorkspace, privateShop = false }) {
   const [inlineType, setInlineType] = useState(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -35,6 +39,8 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
     );
   }
 
+  const username = privateShop ? telegramHandle(customer.telegramUsername) : '';
+  const history = (customer.history || []).filter((tx) => !tx.receiptReclassification);
   const balLabel =
     customer.balance > 0 ? 'Lena Hai' : customer.balance < 0 ? 'Dena Hai' : 'Settled';
   const balLabelClass =
@@ -72,7 +78,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
           <div className="hisaab-phone num">
             {customer.phone || 'No phone provided'}
             {customer.telegramChatId ? ' · Telegram linked' : ''}
-            {customer.telegramUsername ? ` (@${customer.telegramUsername})` : ''}
+            {username ? ` (${username})` : ''}
           </div>
         </div>
         <div className="hisaab-balance-box">
@@ -124,6 +130,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
               Cancel
             </button>
           </div>
+          {sampleWorkspace && <WorkspaceNotice />}
           <div className="inline-entry-fields">
             <div className="field">
               <label className="sr-only" htmlFor="inline-amount">
@@ -187,18 +194,18 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
       <div className="hisaab-history-head">
         <span>Transaction History</span>
         <span className="num">
-          {customer.history.length} entr{customer.history.length === 1 ? 'y' : 'ies'}
+          {history.length} entr{history.length === 1 ? 'y' : 'ies'}
         </span>
       </div>
 
       <ul className="hisaab-history" role="list">
-        {customer.history.map((tx) => (
+        {history.map((tx) => (
           <li className="hisaab-item" key={tx.id}>
             <div className="hisaab-item-meta">
               <div className="hisaab-item-type">
                 {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'} — {tx.note}
               </div>
-              <div className="hisaab-item-date num">{tx.date}</div>
+              <div className="hisaab-item-date num">{formatIndiaDateTime(tx.ts, tx.date)}</div>
             </div>
             <span
               className={`hisaab-item-amt num ${
@@ -231,10 +238,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder }) {
                   <div className="hisaab-item-date num">
                     Status: {ord.status}
                     {ord.orderedAt
-                      ? ` · ${new Intl.DateTimeFormat('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                        }).format(new Date(ord.orderedAt))}`
+                      ? ` · ${formatIndiaDateTime(ord.orderedAt)}`
                       : ''}
                   </div>
                 </div>

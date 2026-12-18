@@ -71,19 +71,15 @@ khatabook/
 
    > **Note:** `GENIFFY_API_KEY` is optional. If omitted, Khatabook continues to work normally with MongoDB while Smart Shopkeeper Memory shows as unconfigured.
 
-3. **Start the backend API server** (port `5000` by default)
-
-   ```bash
-   npm run server
-   ```
-
-4. **Start the frontend dev server** (port `5173` by default) in a separate terminal
+3. **Start the frontend and backend together** from the project folder:
 
    ```bash
    npm run dev
    ```
 
-5. **Production build & preview**
+   Open `http://localhost:5173`. The API uses port `5000` by default. The terminal shows both logs; press Ctrl+C to stop both. MongoDB must already be running or configured in your backend environment. To start only one service, use `npm run server` or `npm run dev:frontend`.
+
+4. **Production build & preview**
    ```bash
    npm run build
    npm run preview
