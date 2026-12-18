@@ -107,9 +107,6 @@ export function createHostedAccess({ env = process.env } = {}) {
   const origin = configuredOrigin(env);
   const publicDemo = env.PUBLIC_DEMO_MODE === '1';
   const credentials = publicDemo ? null : configuredCredentials(env);
-  let writeWindowStart = Date.now();
-  let writesInWindow = 0;
-  let totalWrites = 0;
   // Requests cannot forge a response-local Symbol; also bind it to this exact request.
   const authenticatedWrite = Symbol('authenticated same-origin dashboard write');
 
@@ -131,26 +128,7 @@ export function createHostedAccess({ env = process.env } = {}) {
       if (req.get('origin') !== origin || req.get('sec-fetch-site')?.toLowerCase() === 'cross-site') {
         return res.status(403).json({ code: 'DASHBOARD_ORIGIN_REQUIRED', message: 'Open the private dashboard directly to make changes.' });
       }
-      if (publicDemo) {
-        const now = Date.now();
-        if (now - writeWindowStart >= 60 * 60 * 1000) {
-          writeWindowStart = now;
-          writesInWindow = 0;
-        }
-        // Keep a bounded amount of anonymous demo data per process, independent of
-        // caller-supplied IP headers. Reads still work when the budget is spent.
-        if (totalWrites >= 500) {
-          return res.status(429).json({ code: 'DEMO_WRITE_BUDGET', message: 'This shared workspace has reached its change limit. You can still explore it.' });
-        }
-        if (writesInWindow >= 120) {
-          res.set('Retry-After', String(Math.max(1, Math.ceil((writeWindowStart + 60 * 60 * 1000 - now) / 1000))));
-          return res.status(429).json({ code: 'DEMO_RATE_LIMIT', message: 'Too many changes to this shared workspace. Try again later.' });
-        }
-        writesInWindow += 1;
-        totalWrites += 1;
-      } else {
-        res.locals[authenticatedWrite] = req;
-      }
+      res.locals[authenticatedWrite] = req;
     }
     return next();
   }

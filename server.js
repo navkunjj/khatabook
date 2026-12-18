@@ -21,9 +21,10 @@ import { createTelegramBot } from './server/services/telegramBot.js';
 import { createTelegramReminderRouter, createPrivateTelegramReminderRouter } from './server/services/telegramReminders.js';
 import { getCustomerLedger, recordManualLedgerEntry } from './server/services/bookkeeping.js';
 import { createHostedAccess, getHostedDemoDatabase } from './server/services/hostedAccess.js';
-import { createHostedTelegramWebhook, stripHostedTelegramFields } from './server/services/hostedTelegramWebhook.js';
+import { createHostedTelegramWebhook } from './server/services/hostedTelegramWebhook.js';
 import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
 import { getHostedShopDatabase, createOwnerDemandNotifier } from './server/services/hostedShopRuntime.js';
+import { ownerTelegramConfig, createOwnerTelegramWebhook } from './server/services/ownerTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
 const publicDemo = hostedDemo && process.env.PUBLIC_DEMO_MODE === '1';
@@ -51,9 +52,15 @@ const productDemand = demandModule?.createProductDemandService({
   notify: createOwnerDemandNotifier(),
 });
 const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
-  mode: privateShop ? 'production' : 'sample',
+  mode: 'production',
+  env: publicDemo ? {
+    ...process.env,
+    TELEGRAM_WEBHOOK_ENABLED: process.env.TELEGRAM_WEBHOOK_ENABLED || process.env.DEMO_TELEGRAM_WEBHOOK_ENABLED,
+    TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET || process.env.DEMO_TELEGRAM_WEBHOOK_SECRET,
+  } : process.env,
   onProductDemand: productDemand?.record,
 }) : null;
+const ownerTelegram = ownerTelegramConfig(process.env, privateShop);
 const initialShop = hostedDemo
   ? { ...INITIAL_SHOP, shopName: 'Sharma Kirana Store', ownerName: 'Ramesh', city: '', upi: '' }
   : INITIAL_SHOP;
@@ -64,17 +71,11 @@ if (!hostedDemo) app.use(cors());
 app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
 // Telegram authenticates its webhook by a private header, independent of dashboard Origin.
 if (hostedTelegram) app.use('/api/telegram/webhook', hostedTelegram.router);
+if (ownerTelegram) app.use('/api/telegram/owner/webhook', createOwnerTelegramWebhook({ config: ownerTelegram }));
 if (hostedDemo) app.use(hostedAccess.middleware);
 app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
 // Mounted after global shopkeeper authentication; the sample site never exposes it.
 if (productDemand) app.use('/api/product-demand', demandModule.createProductDemandRouter({ service: productDemand }));
-if (publicDemo) {
-  app.use('/api', (_req, res, next) => {
-    const json = res.json.bind(res);
-    res.json = (value) => json(stripHostedTelegramFields(value));
-    return next();
-  });
-}
 
 const shopSchema = new mongoose.Schema(
   {
@@ -107,7 +108,7 @@ async function dashboard(res) {
   // Present the replacement copy without migrating older synthetic seed rows.
   if (hostedDemo && visibleShop.shopName === 'Khatabook Demo Shop') visibleShop.shopName = initialShop.shopName;
   if (hostedDemo && visibleShop.ownerName === 'Demo Operator') visibleShop.ownerName = initialShop.ownerName;
-  res.json({ shop: visibleShop, customers, ...(publicDemo ? { demoMode: 'public' } : {}), ...(privateShop ? { privateShop: true } : {}) });
+  res.json({ shop: visibleShop, customers, ...((privateShop || publicDemo) ? { privateShop: true } : {}) });
 }
 
 
@@ -151,7 +152,6 @@ app.post('/api/customers/:id/entries', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.put('/api/shop', async (req, res, next) => {
-  if (publicDemo) return res.status(403).json({ message: 'Shop settings are read-only in this workspace.' });
   try {
     const { shopName, ownerName, city = '', upi = '', reminderLanguage = 'hinglish', reminderTone = 'polite', reminderLength = 'standard' } = req.body;
     if (!shopName?.trim() || !ownerName?.trim()) return res.status(400).json({ message: 'Shop and shopkeeper names are required.' });
@@ -160,7 +160,7 @@ app.put('/api/shop', async (req, res, next) => {
     const shop = await Shop.findOneAndUpdate({ key: 'primary' }, { $set: { shopName: shopName.trim(), ownerName: ownerName.trim(), city: city.trim(), upi: upi.trim(), reminderLanguage, reminderTone, reminderLength } }, { new: true, upsert: true, setDefaultsOnInsert: true });
     res.json({ shop });
     const preferenceChanged = !previous || previous.reminderLanguage !== reminderLanguage || previous.reminderTone !== reminderTone || previous.reminderLength !== reminderLength;
-    if (!hostedDemo && preferenceChanged) {
+    if (preferenceChanged) {
       void syncShopReminderPreferences({ reminderLanguage, reminderTone, reminderLength })
         .then((result) => {
           if (!result.synced) console.warn('Geniffy reminder preference mirror skipped:', result.reason);
@@ -169,13 +169,6 @@ app.put('/api/shop', async (req, res, next) => {
     }
   } catch (error) { next(error); }
 });
-
-if (hostedDemo) {
-  app.use('/api/memory', (_req, res) => res.status(503).json({
-    code: 'DEMO_INTEGRATION_DISABLED',
-    message: publicDemo ? 'External memory is unavailable in this workspace.' : 'External memory is disabled on this dashboard.',
-  }));
-}
 
 app.get('/api/memory/session', async (_req, res) => {
   const session = await getSessionMemory();
@@ -204,25 +197,10 @@ app.delete('/api/memory/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-if (publicDemo) {
-  app.post('/api/orders', (req, res, next) => {
-    const { customerPhone, source } = req.body || {};
-    if ((customerPhone && (typeof customerPhone !== 'string' || !/^0000000\d{3}$/.test(customerPhone.trim()))) ||
-        source === 'telegram' || Object.keys(req.body || {}).some((key) => /^telegram/i.test(key))) {
-      return res.status(400).json({ message: 'Use a sample customer and sample phone number. Telegram orders must come from the connected bot.' });
-    }
-    return next();
-  });
-  app.post('/api/customers/:id/telegram-reminder', (_req, res) => res.status(503).json({
-    code: 'DEMO_INTEGRATION_DISABLED',
-    message: 'Telegram reminders are unavailable in this workspace.',
-  }));
-}
-
 app.use('/api/orders', createOrderRouter());
 app.use('/api/products', createInventoryRouter());
-if (privateShop) {
-  const privateReminderBot = createTelegramBot({ token: process.env.TELEGRAM_WEBHOOK_ENABLED === '1' ? process.env.TELEGRAM_BOT_TOKEN : '' });
+if (privateShop || publicDemo) {
+  const privateReminderBot = createTelegramBot({ token: (process.env.TELEGRAM_WEBHOOK_ENABLED === '1' || process.env.DEMO_TELEGRAM_WEBHOOK_ENABLED === '1') ? process.env.TELEGRAM_BOT_TOKEN : '' });
   app.use('/api/customers', createPrivateTelegramReminderRouter({
     telegramBot: privateReminderBot,
     allowHostedRequest: hostedAccess.allowTelegramReminder,

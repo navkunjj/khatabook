@@ -3,10 +3,12 @@ import test from 'node:test';
 import { createHostedAccess } from '../server/services/hostedAccess.js';
 import { getHostedShopDatabase, createOwnerDemandNotifier } from '../server/services/hostedShopRuntime.js';
 
-test('private shop configuration rejects the sample and all external databases', () => {
+test('shop database accepts Atlas and rejects invalid configurations', () => {
   assert.deepEqual(getHostedShopDatabase({ MONGODB_URI: 'mongodb://127.0.0.1:27017/khatabook_shop' }), {
     uri: 'mongodb://127.0.0.1:27017/khatabook_shop', name: 'khatabook_shop',
   });
+  assert.equal(getHostedShopDatabase({ MONGODB_URI: 'mongodb+srv://example.test/khatabook' }).name, 'khatabook');
+  assert.throws(() => getHostedShopDatabase({ MONGODB_URI: 'mongodb+srv://example.test/' }), /database name/);
   for (const bad of ['', 'mongodb://127.0.0.1:27017/khatabook_demo', 'mongodb://example.test:27017/khatabook_shop',
     'mongodb://127.0.0.1:27017/khatabook_shop?replicaSet=one']) {
     assert.throws(() => getHostedShopDatabase({ MONGODB_URI: bad }), /dedicated local MongoDB/);

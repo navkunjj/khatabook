@@ -1,6 +1,13 @@
 /** Production-specific data and notification safeguards. No secrets are logged. */
 export function getHostedShopDatabase(env = process.env) {
   const uri = typeof env.MONGODB_URI === 'string' ? env.MONGODB_URI.trim() : '';
+  if (uri.startsWith('mongodb+srv://')) {
+    let atlas;
+    try { atlas = new URL(uri); } catch { throw new Error('Invalid Atlas MONGODB_URI.'); }
+    const name = atlas.pathname.slice(1);
+    if (!atlas.hostname || !/^[A-Za-z0-9_-]+$/u.test(name)) throw new Error('Atlas MONGODB_URI must specify a database name.');
+    return { uri, name };
+  }
   if (!/^mongodb:\/\/127\.0\.0\.1:\d{1,5}\/khatabook_shop$/u.test(uri)) {
     throw new Error('Private shop requires dedicated local MongoDB in khatabook_shop.');
   }

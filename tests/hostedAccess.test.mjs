@@ -148,7 +148,7 @@ test('requires an explicitly named separate demo database and never echoes crede
 });
 
 
-test('public login-free mode is opt-in and never grants hosted reminder authority', () => {
+test('public login-free mode permits same-origin dashboard writes', () => {
   const guard = createHostedAccess({ env: {
     NODE_ENV: 'production', PUBLIC_DEMO_MODE: '1', APP_ORIGIN: validOrigin,
   } });
@@ -158,18 +158,18 @@ test('public login-free mode is opt-in and never grants hosted reminder authorit
   assert.equal(request(guard, 'POST', { origin: 'https://outside.example' }).state.status, 403);
   const write = request(guard, 'POST', { origin: validOrigin });
   assert.equal(write.state.next, true);
-  assert.equal(write.allowed, false);
+  assert.equal(write.allowed, true);
   assert.throws(() => createHostedAccess({
     env: { NODE_ENV: 'production', PUBLIC_DEMO_MODE: '0', APP_ORIGIN: validOrigin },
   }), /DASHBOARD_USERNAME/);
 });
 
-test('public writes have a bounded shared budget, while reads still work', () => {
+test('public writes have no demo write budget', () => {
   const guard = createHostedAccess({ env: { NODE_ENV: 'production', PUBLIC_DEMO_MODE: '1', APP_ORIGIN: validOrigin } });
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < 510; i += 1) {
     assert.equal(request(guard, 'POST', { origin: validOrigin }).state.next, true);
   }
-  assert.equal(request(guard, 'POST', { origin: validOrigin }).state.status, 429);
+  assert.equal(request(guard, 'POST', { origin: validOrigin }).state.next, true);
   assert.equal(request(guard, 'GET').state.next, true);
 });
 
