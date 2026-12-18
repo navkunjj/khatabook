@@ -67,14 +67,23 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
       else phoneRef.current?.focus();
       return;
     }
-    const saved = await onCreateCustomer({
-      name: cleanName,
-      phone: cleanPhone,
-      opening: Math.max(0, Number(opening) || 0),
-      openingType,
-    });
-    if (saved) onClose();
-    else setError('Could not save the customer. Please check the connection and try again.');
+    if (sampleWorkspace && !/^0000000\d{3}$/.test(cleanPhone)) {
+      setError('Enter a sample mobile number, such as 0000000002.');
+      phoneRef.current?.focus();
+      return;
+    }
+    setError('');
+    try {
+      await onCreateCustomer({
+        name: cleanName,
+        phone: cleanPhone,
+        opening: Math.max(0, Number(opening) || 0),
+        openingType,
+      });
+      onClose();
+    } catch (err) {
+      setError(err.status ? err.message : 'Could not save the customer. Check your connection and try again.');
+    }
   }
 
   return (
@@ -121,10 +130,10 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
                 ref={phoneRef}
                 id="new-cust-phone"
                 type="tel"
-                placeholder="+91 98110 22345"
+                placeholder={sampleWorkspace ? '0000000002' : '+91 98110 22345'}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                aria-invalid={error && !phone.trim() ? 'true' : undefined}
+                aria-invalid={error && (!phone.trim() || (sampleWorkspace && !/^0000000\d{3}$/.test(phone.trim()))) ? 'true' : undefined}
                 required
               />
             </div>
