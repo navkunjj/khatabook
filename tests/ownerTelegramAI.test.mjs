@@ -45,9 +45,11 @@ test('owner chat history is limited, ignores ledger details, and expires or rese
   const chat = createOwnerChatSession(() => time);
   chat.remember('Rohan balance 200', 'Noted');
   for (const name of ['a','b','c','d','e']) chat.remember('organizing shelves ' + name, 'keep similar items together');
-  assert.equal(chat.recent().length, 4);
-  assert.match(chat.recent()[0].message, /shelves b/);
-  time += 31 * 60 * 1000;
+  assert.equal(chat.recent().length, 5);
+  assert.match(chat.recent()[0].message, /shelves a/);
+  chat.remember('print numbers from 1 to 100', 'use a loop');
+  assert.equal(chat.recent().at(-1).message, 'print numbers from 1 to 100');
+  time += 121 * 60 * 1000;
   assert.deepEqual(chat.recent(), []);
   chat.remember('shelves', 'good idea');
   chat.clear();
