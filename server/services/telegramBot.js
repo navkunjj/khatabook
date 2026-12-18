@@ -313,6 +313,7 @@ export function createTelegramBot({
   chatContext = createChatContext(),
   repeatCart = getRepeatOrderCart,
   shoppingMemory = customerShoppingMemory,
+  shoppingMemoryEnabled = true,
   memoryChallenges = createPrivateChallenges(),
   listCatalog = listActiveCatalog,
   lookupProducts = lookupProductsByQuery,
@@ -419,7 +420,7 @@ export function createTelegramBot({
         ? { reply_markup: buildQuotationKeyboard(order.orderId) }
         : {};
     await sendReply(order.telegram.chatId, message, order.telegram.messageId, extra);
-    if (order.status === 'completed' && (order.shopKey || 'primary') === 'primary' &&
+    if (shoppingMemoryEnabled && order.status === 'completed' && (order.shopKey || 'primary') === 'primary' &&
         /^[1-9]\d{0,19}$/.test(order.telegram.chatId) && order.telegram.chatId === order.telegram.userId) {
       // Consent and category minimization are enforced again inside the gateway.
       // Never delay a completed order or its Telegram update for a Geniffy response.
@@ -600,7 +601,7 @@ export function createTelegramBot({
     if (/^\/(start|help)(?:@\w+)?(?:\s|$)/i.test(text)) {
       await sendReply(
         chatId,
-        welcomeToShop(msg.from, language) + '\n\n' + MEMORY_HELP,
+        welcomeToShop(msg.from, language) + (shoppingMemoryEnabled ? '\n\n' + MEMORY_HELP : ''),
         messageId
       );
       return { status: 'command' };
@@ -799,7 +800,11 @@ export function createTelegramBot({
 
     try {
       if (repeat) return await runRepeatOrder();
-      if (memoryCommand || hasPreferenceCommand) return await runShoppingMemory(memoryCommand || 'prefer');
+      if (memoryCommand || hasPreferenceCommand) {
+        if (shoppingMemoryEnabled) return await runShoppingMemory(memoryCommand || 'prefer');
+        await sendReply(chatId, 'Shopping memory is off in this test demo. You can still use /products and place a demo order.', messageId);
+        return { status: 'memory_disabled' };
+      }
       if (shopQuery === 'status') {
         if (!isPrivateSender) {
           await sendReply(chatId, shopHelpReply('private_status', language), messageId);

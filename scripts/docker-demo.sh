@@ -6,9 +6,12 @@ if [[ "${PUBLIC_DEMO_MODE:-}" != "1" ]]; then
   exit 78
 fi
 
-# This container has no access to a real store DB, bot, or external memory.
+# Never allow a real store database or AI/memory keys in the public demo.
 export MONGODB_URI='mongodb://127.0.0.1:27017/khatabook_demo'
-unset TELEGRAM_BOT_TOKEN GENIFFY_API_KEY ORDER_PARSER_API_KEY
+unset GENIFFY_API_KEY ORDER_PARSER_API_KEY
+if [[ "${DEMO_TELEGRAM_WEBHOOK_ENABLED:-}" != "1" ]]; then
+  unset TELEGRAM_BOT_TOKEN
+fi
 
 data_dir='/tmp/khatabook-demo-db'
 mkdir -p "$data_dir"

@@ -21,6 +21,7 @@ import { createTelegramBot } from './server/services/telegramBot.js';
 import { createTelegramReminderRouter } from './server/services/telegramReminders.js';
 import { getCustomerLedger, recordManualLedgerEntry } from './server/services/bookkeeping.js';
 import { createHostedAccess, getHostedDemoDatabase } from './server/services/hostedAccess.js';
+import { createHostedTelegramWebhook, stripHostedTelegramFields } from './server/services/hostedTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
 const publicDemo = hostedDemo && process.env.PUBLIC_DEMO_MODE === '1';
@@ -39,6 +40,7 @@ if (hostedDemo && !existsSync(indexPath)) {
   throw new Error('Production build missing: run npm run build before npm start.');
 }
 const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : {});
+const hostedTelegram = publicDemo ? createHostedTelegramWebhook() : null;
 const initialShop = hostedDemo
   ? { ...INITIAL_SHOP, shopName: 'Khatabook Demo Shop', ownerName: 'Demo Operator', city: '', upi: '' }
   : INITIAL_SHOP;
@@ -47,8 +49,17 @@ app.disable('x-powered-by');
 if (!hostedDemo) app.use(cors());
 // A deliberately tiny, unprivileged health check for the hosting provider.
 app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+// Telegram authenticates its webhook by a private header, independent of dashboard Origin.
+if (hostedTelegram) app.use('/api/telegram/webhook', hostedTelegram.router);
 if (hostedDemo) app.use(hostedAccess.middleware);
 app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
+if (publicDemo) {
+  app.use('/api', (_req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = (value) => json(stripHostedTelegramFields(value));
+    return next();
+  });
+}
 
 const shopSchema = new mongoose.Schema(
   {
@@ -179,10 +190,10 @@ app.delete('/api/memory/:id', async (req, res, next) => {
 
 if (publicDemo) {
   app.post('/api/orders', (req, res, next) => {
-    const { customerPhone, telegram, telegramChatId, telegramUserId } = req.body || {};
+    const { customerPhone, source } = req.body || {};
     if ((customerPhone && (typeof customerPhone !== 'string' || !/^0000000\d{3}$/.test(customerPhone.trim()))) ||
-        telegram || telegramChatId || telegramUserId) {
-      return res.status(400).json({ message: 'Use a synthetic customer and dummy phone only. Telegram is disabled in this demo.' });
+        source === 'telegram' || Object.keys(req.body || {}).some((key) => /^telegram/i.test(key))) {
+      return res.status(400).json({ message: 'Use a synthetic customer and dummy phone only. Telegram orders must come from the configured demo bot.' });
     }
     return next();
   });
@@ -251,6 +262,7 @@ mongoose
   .connect(mongoUri, demoDatabase ? { dbName: demoDatabase.name, serverSelectionTimeoutMS: 12_000, maxPoolSize: 6 } : {})
   .then(async () => {
     await ensureSeedData();
+    hostedTelegram?.attachStatusNotifier();
     const ready = () => console.log(`Khatabook ${publicDemo ? 'public demo' : hostedDemo ? 'private demo' : 'API'} running on ${port}`);
     httpServer = hostedDemo ? app.listen(port, '0.0.0.0', ready) : app.listen(port, ready);
     if (!hostedDemo) telegramBot.start();
