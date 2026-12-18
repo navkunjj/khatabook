@@ -28,6 +28,7 @@ const SECRET = /^[A-Za-z0-9_-]{32,256}$/;
 const TOKEN = /^\d+:[A-Za-z0-9_-]{20,100}$/;
 const UPDATE_ID = (value) => Number.isSafeInteger(value) && value >= 0;
 const DEFAULT_TTL_MS = 5 * 60_000;
+const CUSTOMER_PAGE_SIZE = 10;
 const hash = (value) => createHash('sha256').update(value).digest();
 const escaped = (value) => value.replace(/[.*+?^$\x7b\x7d()|\[\]\\]/g, '\\$&');
 
@@ -75,8 +76,12 @@ export function ownerTelegramStore({ customers = Customer, drafts = OwnerTelegra
         .select('_id name balance phone telegramUsername orderCount lastTx').limit(2).lean();
     },
     searchCustomerNames(name) {
-      return customers.find({ name: new RegExp('^' + escaped(name) + '(?=\\s|$)', 'iu') })
+      return customers.find({ name: new RegExp('(?:^|\\s)' + escaped(name), 'iu') })
         .select('name -_id').sort({ name: 1, _id: 1 }).limit(6).lean();
+    },
+    listCustomers(page) {
+      return customers.find({}).select('name balance orderCount -_id')
+        .sort({ name: 1, _id: 1 }).skip((page - 1) * CUSTOMER_PAGE_SIZE).limit(CUSTOMER_PAGE_SIZE + 1).lean();
     },
     async summary(now) {
       const start = new Date(indiaBusinessDate(now) + 'T00:00:00+05:30');
@@ -136,7 +141,8 @@ const balanceLine = (customer) => {
   return b > 0 ? money(b) + ' lena hai.' : b < 0 ? money(-b) + ' customer advance hai.' : 'Hisaab settled hai.';
 };
 const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
-  + 'Poochho: shop ka status, aaj ki sales, kitne customers hain\n'
+  + 'Poochhiye: dukaan ka naam, customer list, ya Rohan ki details\n'
+  + 'Search: /find Rohan | List: /customers\n'
   + 'Try: Rohan Kumar ka 200 rs udhar add kr do\n'
   + 'Ya: Rohan Kumar se 200 rs cash mila\n'
   + 'Balance: Rohan Kumar ka balance batao\n'
@@ -144,7 +150,7 @@ const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
 
 export function createOwnerTelegramWebhook({
   config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch, interpretQuestion = interpretOwnerQuestion,
-  memory = createOwnerTelegramMemory({ ownerId: config?.ownerId }),
+  memory = createOwnerTelegramMemory({ ownerId: config?.ownerId }), loadShop = async () => null,
 } = {}) {
   const router = express.Router();
   const proof = hash(config.secret);
@@ -245,6 +251,26 @@ export function createOwnerTelegramWebhook({
         return res.sendStatus(200);
       }
       if (!command) command = { kind: 'unsupported' };
+      if (command.kind === 'shop_name') {
+        const name = safeLabel((await loadShop())?.shopName).trim();
+        await send(name ? 'Aapki dukaan ka naam: ' + name + '.' : 'Khatabook settings mein dukaan ka naam nahi mila.');
+        return res.sendStatus(200);
+      }
+      if (command.kind === 'customer_list') {
+        const page = Number.isInteger(command.page) && command.page >= 1 && command.page <= 999 ? command.page : 1;
+        const rows = await store.listCustomers(page);
+        if (!rows.length) {
+          await send(page === 1 ? 'Abhi Khatabook mein koi customer listed nahi hai.' : 'Is page par koi customer nahi hai. Pehle page ke liye /customers bhejiye.');
+        } else {
+          const lines = rows.slice(0, CUSTOMER_PAGE_SIZE).map((row, index) =>
+            ((page - 1) * CUSTOMER_PAGE_SIZE + index + 1) + '. ' + safeLabel(row.name) + ' | ' +
+            balanceLine(row) + ' Orders: ' + (Number(row.orderCount) || 0));
+          await send('Customer list (page ' + page + '):\n' + lines.join('\n') +
+            (rows.length > CUSTOMER_PAGE_SIZE && page < 999 ? '\nAgla page: /customers ' + (page + 1) : '') +
+            '\nEk customer ki details ke liye, jaise: Rohan Kumar ki details.');
+        }
+        return res.sendStatus(200);
+      }
       if (['summary', 'sales', 'customers'].includes(command.kind)) {
         const data = await store.summary(now());
         const sales = 'Aaj ki sales: ' + money(data.salesPaise) + ' (' + data.completed + ' completed orders).';
@@ -263,13 +289,23 @@ export function createOwnerTelegramWebhook({
       }
       if (command.kind === 'customer_lookup') {
         const matches = await store.searchCustomerNames(command.customerName);
-        if (matches.length === 0) await send('Mujhe “' + safeLabel(command.customerName) + '” se shuru hone wala koi customer nahi mila. Spelling check karke phir bhej sakte hain.');
+        if (matches.length === 0) await send('Mujhe “' + safeLabel(command.customerName) + '” se match karta koi customer nahi mila. Spelling check karke phir bhej sakte hain.');
         else if (matches.length === 1) await send('Haan, ' + safeLabel(matches[0].name) + ' Khatabook mein listed hain.');
         else await send('Is naam se matches mile:\n' + matches.slice(0, 5).map(row => '• ' + safeLabel(row.name)).join('\n') +
           (matches.length > 5 ? '\nAur matches bhi hain.' : '') + '\nHisaab ke liye poora naam bhejiye.');
         return res.sendStatus(200);
       }
-      const customers = await store.findCustomers(command.customerName);
+      let customers = await store.findCustomers(command.customerName);
+      // A unique partial match can be used only for a profile read, never to post a ledger entry.
+      if (command.kind === 'customer_details' && customers.length === 0) {
+        const matches = await store.searchCustomerNames(command.customerName);
+        if (matches.length > 1) {
+          await send('Ek se zyada customer mile:\n' + matches.slice(0, 5).map(row => '- ' + safeLabel(row.name)).join('\n') +
+            '\nSahi customer ka poora naam bhejiye.');
+          return res.sendStatus(200);
+        }
+        if (matches.length === 1 && trustedCustomerName(matches[0].name)) customers = await store.findCustomers(matches[0].name);
+      }
       if (customers.length !== 1) {
         await send(customers.length === 0 ? 'Is exact naam ka customer nahi mila. Khatabook ka poora naam bhejo.' :
           'Is naam ke ek se zyada customers hain. Website se sahi customer select karo. Koi entry save nahi hui.');

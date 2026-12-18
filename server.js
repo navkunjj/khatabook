@@ -74,7 +74,10 @@ if (!hostedDemo) app.use(cors());
 app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
 // Telegram authenticates its webhook by a private header, independent of dashboard Origin.
 if (hostedTelegram) app.use('/api/telegram/webhook', hostedTelegram.router);
-if (ownerTelegram) app.use('/api/telegram/owner/webhook', createOwnerTelegramWebhook({ config: ownerTelegram }));
+if (ownerTelegram) app.use('/api/telegram/owner/webhook', createOwnerTelegramWebhook({
+  config: ownerTelegram,
+  loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean(),
+}));
 if (hostedDemo) app.use(hostedAccess.middleware);
 app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
 // Mounted after global shopkeeper authentication; the sample site never exposes it.

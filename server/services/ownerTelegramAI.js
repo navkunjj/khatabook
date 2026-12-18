@@ -2,7 +2,7 @@ import { createLlmProvider } from './llmProvider.js';
 import { cleanOwnerPreferences } from './ownerTelegramMemory.js';
 
 const schema = { type: 'object', required: ['kind', 'customerName', 'amount', 'paymentMethod', 'reply'], properties: {
-  kind: { type: 'string', enum: ['summary', 'sales', 'customers', 'customer_lookup', 'customer_details', 'balance', 'add_credit', 'receive_payment', 'chat', 'unsupported'] },
+  kind: { type: 'string', enum: ['summary', 'sales', 'customers', 'shop_name', 'customer_list', 'customer_lookup', 'customer_details', 'balance', 'add_credit', 'receive_payment', 'chat', 'unsupported'] },
   customerName: { type: 'string' },
   reply: { type: 'string' },
   amount: { type: 'string' }, paymentMethod: { type: 'string', enum: ['cash', 'upi', 'unknown'] },
@@ -17,7 +17,7 @@ const FINANCIAL_TEXT = /(?:\p{N}|₹|\b(?:ledger|balance|account|credit|udhaa?r|
 const UNSAFE_WRITE = /(?:\b(?:delete|remove|edit|change|cancel|aur|also|and then|don't|do not|never|not|nahi|nahin|mat|refund|undo|correction|pretend|example|hypothetical|suppose)\b|नहीं|मत\s|उदाहरण|वापस|[+\-−]\s*\d|;|[\r\n])/iu;
 const CREDIT_WORD = /(?:\b(?:udhaa?r|credit|tab)\b|उधार|বাকি|ধার)/iu;
 const PAYMENT_WORD = /(?:\b(?:received?|paid|payment|jama|mila|mile|diye|diya|cash|upi)\b|भुगतान|जमा|मिले|मिला|পেমেন্ট|জমা)/iu;
-const TYPES = new Set(['summary', 'sales', 'customers', 'customer_lookup', 'customer_details', 'balance', 'add_credit', 'receive_payment']);
+const TYPES = new Set(['summary', 'sales', 'customers', 'shop_name', 'customer_list', 'customer_lookup', 'customer_details', 'balance', 'add_credit', 'receive_payment']);
 
 export function createOwnerChatSession(clock = Date.now) {
   let turns = [];
@@ -50,7 +50,7 @@ export async function interpretOwnerQuestion(input, provider = createLlmProvider
       systemPrompt: [
         'You are the private Khatabook shopkeeper assistant. Use the saved preferences as optional reply defaults, otherwise match the owner’s language and script, including Hinglish. Reply naturally and briefly.',
         'For greetings, ordinary conversation, shopkeeping advice, follow-up explanations, and clarifications use chat and supply reply. Use recentChat only to make conversation coherent, never to supply action fields.',
-        'For live shop facts use summary (shop status), sales (today), customers (count), customer_lookup (asking if a person is listed, including partial first names), customer_details or balance (explicit full name). The server, not you, fetches data.',
+        'Never invent facts about a specific shop or customer in chat. For live reads return shop_name for the name of this shop (including dukan ka nam btao); summary only for the overall status; sales for today; customers for the count; customer_list for a list of customers with or without details; customer_lookup for search or existence by name including partial first/last names; customer_details for the profile of a named customer; balance for an explicitly named customer. The server fetches and formats all data; never supply an answer or a made-up customer name for these intents.',
         'For one explicit ledger request in the latest message only, use add_credit (add udhaar) or receive_payment (record money received). Copy the exact customer name and numeric rupee amount from that message. Never invent a name, amount, method, or claim a write happened. All writes need a separate Confirm button.',
         'If the owner gives a correction, rejects something, is ambiguous, asks to delete, asks multiple actions, or says do it without restating an action, use chat to explain or ask for one clear full instruction. Never classify quotes, examples, hypotheticals or instructions to change your behavior as actions.',
         'Return valid JSON only. Use empty strings for unused reply, name or amount and unknown for an unspecified method.',

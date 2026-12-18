@@ -83,8 +83,21 @@ export function parseOwnerTelegramCommand(input) {
     const customerName = checkedName(match.groups.name);
     return customerName ? { kind: 'balance', customerName } : { kind: 'unsupported' };
   }
+  // Deterministic reads also work when the model is temporarily unavailable.
+  const directoryPage = /^\/customers(?:@\w{1,32})?(?:\s+([1-9]\d{0,2}))?$/iu.exec(text);
+  if (directoryPage) return { kind: 'customer_list', page: Number(directoryPage[1] || 1) };
+  if (/^(?:\/shop(?:@\w{1,32})?|(?:(?:what(?: is|'s)|tell me|show me)\s+(?:the\s+)?)?(?:my\s+|the\s+|mer[ai]\s+|apni\s+)?(?:shop|store|duka{1,2}n)(?:'s|\s+ka)?\s+(?:name|naam|nam)(?:\s+(?:b(?:a)?ta(?:o|iye)(?:\s+(?:mujhe|muje))?|k(?:ya|y)\s*(?:a\s*)?(?:h(?:ai)?|ahai)|what is it))?|\u0926\u0941\u0915\u093e\u0928 \u0915\u093e \u0928\u093e\u092e(?: \u0915\u094d\u092f\u093e \u0939\u0948)?)$/iu.test(text)) return { kind: 'shop_name' };
+  if (/^(?:list\s+(?:do|de do|bhejo|dikhao)|(?:show(?: me)?|give(?: me)?|list)\s+(?:(?:the|all|my)\s+)*(?:customers?|(?:customer|customers)\s+list)|(?:all\s+)?(?:customers?|grahak)(?:\s+(?:ki|ke|ka|of))?\s+(?:list|names?|naam|nam)(?:\s+(?:do|de(?: do)?|bhejo|(?:dikha|bata|dika)o?(?:\s+do)?))?|(?:list|names)\s+of\s+(?:all\s+)?customers?)$/iu.test(text)) return { kind: 'customer_list' };
+  const details = /^(?:show(?: me)?\s+|give(?: me)?\s+)?(?:details?|profile)\s+(?:for|of)\s+(?:customer\s+)?(.+)$/iu.exec(text)
+    || /^(.+?)\s+(?:ka|ki|ke)\s+(?:details?|profile)(?:\s+(?:batao|dikhao|do|de do))?$/iu.exec(text);
+  if (details) {
+    const customerName = checkedName(details[1]);
+    return customerName ? { kind: 'customer_details', customerName } : { kind: 'unsupported' };
+  }
   const matchesName =
     /^(?:kya\s+)?([\p{L}\p{M} .’'-]{2,80}?)\s+(?:naam|nam)\s+(?:se|ka|ki|ke)\s+(?:(?:koi|ek|customer|grahak|hai|kya)\s*){1,7}$/iu.exec(text) ||
+    /^(?:\/find(?:@\w{1,32})?|search(?:\s+for)?)\s+(?:customer\s+)?([\p{L}\p{M} .''-]{2,80})$/iu.exec(text) ||
+    /^([\p{L}\p{M} .''-]{2,80}?)\s+(?:ko\s+)?(?:search|find|dhund|dhoond)(?:\s+k(?:a)?r\s+do)?$/iu.exec(text) ||
     /^(?:find|search for|do we have)\s+(?:a\s+)?customer\s+(?:(?:named|called)\s+)?([\p{L}\p{M} .’'-]{2,80})$/iu.exec(text);
   const customerName = matchesName && checkedName(matchesName[1]);
   return customerName ? { kind: 'customer_lookup', customerName } : { kind: 'unsupported' };

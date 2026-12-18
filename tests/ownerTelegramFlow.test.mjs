@@ -7,18 +7,27 @@ test('owner can read status and ledger writes require a confirmation', async () 
   const config = { ownerId: '123456', token: 'synthetic-token', secret: 'synthetic-owner-secret-for-testing-123456' };
   const messages = [];
   const prompts = [];
-  let draft; let posted = 0; const searched = [];
+  let draft; let posted = 0; const searched = []; const pages = []; let shopReads = 0;
   const store = {
     summary: async () => ({ customerCount: 2, completed: 1, salesPaise: 5000, openOrders: 0, lowStock: 0 }),
     searchCustomerNames: async (name) => { searched.push(name); return name.toLowerCase() === 'rohan' ? [{ name: 'Rohan Kumar' }] : []; },
-    findCustomers: async () => [{ _id: 'fixture', name: 'Rohan Kumar', balance: 0 }],
+    findCustomers: async (name) => name.toLowerCase() === 'rohan kumar'
+      ? [{ _id: 'fixture', name: 'Rohan Kumar', balance: 200, orderCount: 4, phone: '0000000123', telegramUsername: 'fixture_handle' }] : [],
+    listCustomers: async (page) => {
+      pages.push(page);
+      return page === 1
+        ? Array.from({ length: 11 }, (_, i) => ({ name: 'Fixture ' + (i + 1), balance: i + 1, orderCount: 4, phone: 'MUST NOT LIST' }))
+        : [{ name: 'Fixture 11', balance: 11, orderCount: 4 }];
+    },
     preview: async (id, value) => (draft = { ...value, _id: id }),
     claim: async () => draft,
     post: async () => { posted++; return { customer: { name: 'Rohan Kumar', balance: 200 }, alreadyPosted: false }; },
   };
   const app = express();
-  app.use(createOwnerTelegramWebhook({ config, store, interpretQuestion: async (text, _provider, { history }) => {
+  app.use(createOwnerTelegramWebhook({ config, store, memory: null,
+    loadShop: async () => { shopReads++; return { shopName: 'Fixture Kirana Store' }; }, interpretQuestion: async (text, _provider, { history }) => {
       prompts.push({ text, history });
+      if (text === 'Please lay out who is on my books') return { kind: 'customer_list' };
       if (text === 'can you chat?') return { kind: 'chat_unavailable' };
       return { kind: 'chat', reply: 'Keep everyday items near the front.' };
     },
@@ -31,6 +40,32 @@ test('owner can read status and ledger writes require a confirmation', async () 
     await post(message(1, 555, 'shop status'));
     assert.equal(messages.length, 0);
     assert.equal(prompts.length, 0);
+    await post(message(100, 555, 'customers ki list do'));
+    await post({ ...message(101, 123456, 'customers ki list do'), message: {
+      ...message(101, 123456, 'customers ki list do').message, chat: { id: 123456, type: 'group' },
+    } });
+    assert.deepEqual(pages, []);
+    assert.equal(messages.length, 0);
+    for (const [i, text] of ['dukan ka nam ky ahai', 'dukan ka nam btao', 'dukan ka nam btao muje'].entries()) {
+      assert.equal((await post(message(102 + i, 123456, text))).status, 200);
+      assert.match(messages.at(-1).text, /Fixture Kirana Store/);
+      assert.doesNotMatch(messages.at(-1).text, /sales/);
+    }
+    assert.equal(shopReads, 3);
+    assert.equal(prompts.length, 0);
+    await post(message(106, 123456, 'customers ki list do'));
+    assert.match(messages.at(-1).text, /Fixture 1.*Orders: 4/);
+    assert.match(messages.at(-1).text, /\/customers 2/);
+    assert.doesNotMatch(messages.at(-1).text, /Fixture 11|MUST NOT LIST/);
+    await post(message(107, 123456, '/customers 2'));
+    assert.match(messages.at(-1).text, /Fixture 11/);
+    await post(message(108, 123456, 'Please lay out who is on my books'));
+    assert.deepEqual(pages, [1, 2, 1]);
+    assert.doesNotMatch(JSON.stringify(prompts), /Fixture 11|MUST NOT LIST/);
+    await post(message(109, 123456, 'Rohan ki details'));
+    assert.match(messages.at(-1).text, /Rohan Kumar[\s\S]*fixture_handle[\s\S]*Orders: 4/);
+    assert.equal(posted, 0);
+    searched.length = 0;
     await post(message(9, 123456, 'hey'));
     assert.match(messages.at(-1).text, /Namaste/);
     assert.doesNotMatch(messages.at(-1).text, /Try:|Confirm dabane/);
