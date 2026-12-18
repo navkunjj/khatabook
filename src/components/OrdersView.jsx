@@ -47,17 +47,24 @@ function formatOrderTime(value) {
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
   })
     .format(date)
     .replace(',', '');
 }
 
-function formatTelegramIdentity(telegram) {
-  if (!telegram) return '';
-  const parts = [];
-  if (telegram.username) parts.push(`@${telegram.username}`);
-  if (telegram.userId) parts.push(`TG #${telegram.userId}`);
-  return parts.join(' · ');
+function customerDisplayName(order, linkedCustomer) {
+  return order.customerName?.trim() || linkedCustomer?.name?.trim() || 'Customer name not recorded';
+}
+
+function orderSourceLabel(source) {
+  if (source === 'telegram') return 'Telegram';
+  if (source === 'web') return 'Shop entry';
+  return 'Source not recorded';
+}
+
+function khataLabel(order) {
+  return order.customerId ? 'Khata unavailable' : 'Not linked to a khata';
 }
 
 function formatItemQuantity(item) {
@@ -86,7 +93,7 @@ function useDialogSync(dialogRef, isOpen, onClose) {
   }, [dialogRef, onClose]);
 }
 
-function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
+function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClose, onTransition }) {
   const dlgRef = useRef(null);
   const [actionNote, setActionNote] = useState('');
   const [paymentMode, setPaymentMode] = useState('');
@@ -105,7 +112,6 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
     setPaymentMethod(settled?.paymentMethod || 'unknown');
   }, [order?.orderId, order?.settlement?.revision]);
 
-  const tgIdentity = formatTelegramIdentity(order?.telegram);
   const isBusy = Boolean(order && busyId === order.orderId);
   const orderTotal = order?.settlement ? order.settlement.totalPaise / 100 : Number(order?.quotation?.totalAmount || 0);
   const canPost = Boolean(order?.customerId && orderTotal > 0);
@@ -160,30 +166,26 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
             <div className="order-detail-grid">
               <div className="order-detail-cell">
                 <span className="order-detail-label">Customer</span>
-                <span className="order-detail-val">{order.customerName}</span>
+                <span className="order-detail-val">{customerDisplayName(order, linkedCustomer)}</span>
+                {linkedCustomer && onViewHisaab ? (
+                  <button className="link-btn order-khata-link" type="button" onClick={() => onViewHisaab(linkedCustomer)}>
+                    View hisaab
+                  </button>
+                ) : <span className="order-cust-meta">{khataLabel(order)}</span>}
               </div>
               <div className="order-detail-cell">
-                <span className="order-detail-label">Phone</span>
-                <span className="order-detail-val num">{order.customerPhone || 'Not provided'}</span>
+                <span className="order-detail-label">Source</span>
+                <span className="order-detail-val">{orderSourceLabel(order.source)}</span>
               </div>
               <div className="order-detail-cell">
-                <span className="order-detail-label">Telegram Identity</span>
-                <span className="order-detail-val num">
-                  {tgIdentity || 'Manual / Not linked'}
-                </span>
-              </div>
-              <div className="order-detail-cell">
-                <span className="order-detail-label">Requested At</span>
+                <span className="order-detail-label">Requested (IST)</span>
                 <span className="order-detail-val num">{formatOrderTime(order.requestedAt)}</span>
               </div>
-            </div>
-
-            {order.telegram?.chatId && (
-              <div className="order-tg-meta num">
-                Telegram Chat ID: {order.telegram.chatId}
-                {order.telegram.messageId ? ` · Message #${order.telegram.messageId}` : ''}
+              <div className="order-detail-cell">
+                <span className="order-detail-label">Order reference</span>
+                <span className="order-detail-val num">{order.orderId}</span>
               </div>
-            )}
+            </div>
 
             <div className="order-section">
               <div className="order-section-title">
@@ -228,12 +230,7 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
             </div>
 
             <div className="order-section">
-              <div className="order-section-title">Customer Notes</div>
-              <p className="order-notes-box">{order.notes || 'No customer notes.'}</p>
-            </div>
-
-            <div className="order-section">
-              <div className="order-section-title">Status History</div>
+              <div className="order-section-title" >Status History</div>
               <ul className="order-history-list" role="list">
                 {(order.statusHistory || []).map((entry, idx) => (
                   <li key={`${entry.status}-${idx}`} className="order-history-item">
@@ -244,10 +241,6 @@ function OrderDetailsModal({ order, busyId, onClose, onTransition }) {
                       <span className="order-history-time num">
                         {formatOrderTime(entry.changedAt)}
                       </span>
-                    </div>
-                    <div className="order-history-note">
-                      {entry.note || 'Status updated'}
-                      {entry.changedBy ? ` · by ${entry.changedBy}` : ''}
                     </div>
                   </li>
                 ))}
@@ -585,12 +578,15 @@ export function OrdersView({
   onCreateOrder,
   onTransitionOrder,
   onInspectOrder,
+  customers,
+  onViewCustomerHisaab,
   sampleWorkspace,
 }) {
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
 
+  const customersById = new Map((customers || []).filter((c) => c.id).map((c) => [c.id, c]));
   const q = searchQuery.trim().toLowerCase();
   const filtered = orders.filter((order) => {
     if (filter === 'open' ? !OPEN_ORDER_STATUSES.includes(order.status) : order.status !== filter) return false;
@@ -598,10 +594,7 @@ export function OrdersView({
     const productsText = (order.items || [])
       .map((item) => `${item.name} ${item.quantity} ${item.unit || ''}`)
       .join(' ');
-    const tgText = `${order.telegram?.username || ''} ${order.telegram?.userId || ''} ${
-      order.telegram?.chatId || ''
-    }`;
-    return `${order.orderId} ${order.customerName} ${order.customerPhone} ${tgText} ${productsText} ${order.notes}`
+    return `${order.orderId} ${customerDisplayName(order, customersById.get(order.customerId))} ${orderSourceLabel(order.source)} ${productsText}`
       .toLowerCase()
       .includes(q);
   });
@@ -619,6 +612,11 @@ export function OrdersView({
       const fresh = await onInspectOrder(order.orderId);
       if (fresh) setSelectedOrderSnapshot(fresh);
     }
+  }
+
+  function viewCustomerHisaab(customer) {
+    handleCloseDetails();
+    onViewCustomerHisaab?.(customer);
   }
 
   function handleCloseDetails() {
@@ -673,12 +671,11 @@ export function OrdersView({
             <table className="tx-table orders-table">
               <thead>
                 <tr>
-                  <th scope="col">Order ID</th>
                   <th scope="col">Customer</th>
-                  <th scope="col">Products &amp; Price Snapshot</th>
+                  <th scope="col">Order</th>
+                  <th scope="col">Products &amp; quantity</th>
                   <th scope="col">Total</th>
-                  <th scope="col">Notes</th>
-                  <th scope="col">Requested</th>
+                  <th scope="col">Requested (IST)</th>
                   <th scope="col">Status</th>
                   <th scope="col" className="col-right">
                     Actions
@@ -687,7 +684,7 @@ export function OrdersView({
               </thead>
               <tbody>
                 {filtered.map((order) => {
-                  const tgIdentity = formatTelegramIdentity(order.telegram);
+                  const linkedCustomer = customersById.get(order.customerId);
                   const isBusy = busyId === order.orderId;
                   const quotedItems = order.quotation?.priceSnapshot?.length
                     ? order.quotation.priceSnapshot
@@ -695,40 +692,32 @@ export function OrdersView({
                   const hasQuote = (order.quotation?.totalAmount || 0) > 0;
                   return (
                     <tr key={order.orderId}>
-                      <td data-label="Order ID" className="num">
-                        <div className="order-id-cell">
-                          <span className="order-id-code">{order.orderId}</span>
-                          {order.source === 'telegram' && (
-                            <span className="order-source-tag">Telegram</span>
-                          )}
+                      <td data-label="Customer">
+                        <div className="order-customer-summary">
+                          <span className="order-cust-name">{customerDisplayName(order, linkedCustomer)}</span>
+                          <span className="order-source-tag">{orderSourceLabel(order.source)}</span>
+                          {linkedCustomer && onViewCustomerHisaab ? (
+                            <button className="link-btn order-khata-link" type="button"
+                              onClick={() => viewCustomerHisaab(linkedCustomer)}>
+                              View hisaab
+                            </button>
+                          ) : <span className="order-cust-meta">{khataLabel(order)}</span>}
                         </div>
                       </td>
-                      <td data-label="Customer">
-                        <div className="order-cust-name">{order.customerName}</div>
-                        {tgIdentity && (
-                          <div className="order-cust-meta num">{tgIdentity}</div>
-                        )}
-                        {order.customerPhone && (
-                          <div className="order-cust-meta num">{order.customerPhone}</div>
-                        )}
+                      <td data-label="Order" className="num">
+                        <span className="order-id-code">{order.orderId}</span>
                       </td>
                       <td data-label="Products & Qty">
                         <ul className="order-items-inline" role="list">
-                          {quotedItems.map((item, idx) => (
+                          {quotedItems.slice(0, 3).map((item, idx) => (
                             <li key={`${item.name}-${idx}`}>
                               <span>{item.name}</span>{' '}
                               <span className="order-qty-pill num">
                                 × {formatItemQuantity(item)}
                               </span>
-                              {typeof item.unitPrice === 'number' && (
-                                <span className="order-cust-meta num">
-                                  {' '}
-                                  ({fmtPrice(item.unitPrice)}/{item.unit || 'unit'} ={' '}
-                                  {fmtPrice(item.subtotal)})
-                                </span>
-                              )}
                             </li>
                           ))}
+                          {quotedItems.length > 3 && <li className="order-cust-meta">+{quotedItems.length - 3} more</li>}
                         </ul>
                       </td>
                       <td data-label="Total" className="num">
@@ -738,10 +727,7 @@ export function OrdersView({
                           <span className="order-muted">—</span>
                         )}
                       </td>
-                      <td data-label="Notes" className="order-notes-cell">
-                        {order.notes || <span className="order-muted">—</span>}
-                      </td>
-                      <td data-label="Requested" className="num order-time-cell">
+                      <td data-label="Requested (IST)" className="num order-time-cell">
                         {formatOrderTime(order.requestedAt)}
                       </td>
                       <td data-label="Status">
@@ -827,6 +813,8 @@ export function OrdersView({
 
       <OrderDetailsModal
         order={activeOrder}
+        linkedCustomer={customersById.get(activeOrder?.customerId)}
+        onViewHisaab={onViewCustomerHisaab ? viewCustomerHisaab : undefined}
         busyId={busyId}
         onClose={handleCloseDetails}
         onTransition={onTransitionOrder}

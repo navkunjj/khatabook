@@ -1849,8 +1849,26 @@ svg {
   color: var(--text-secondary);
 }
 
+.order-customer-summary {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.order-khata-link {
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
+@media (pointer: coarse) {
+  .order-khata-link { min-height: 32px; }
+}
+
 .order-cust-name {
-  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-weight: 650;
   color: var(--text-main);
 }
 

@@ -179,6 +179,52 @@ test('private production dashboard serves built UI and keeps its test data isola
     const reminder = await postPublic('/api/customers/demo-customer/telegram-reminder', { message: 'Synthetic only' });
     assert.equal(reminder.status, 503);
     assert.equal((await reminder.json()).code, 'DEMO_INTEGRATION_DISABLED');
+
+
+    const [{ default: mongoose }, { createQuotationOrder, confirmOrderQuotation }, { matchRequestedItemsAgainstInventory }] =
+      await Promise.all([import('mongoose'), import('../server/orders.js'), import('../server/services/inventory.js')]);
+    await mongoose.connect('mongodb://' + local + ':' + mongoPort + '/khatabook_demo_public_smoke');
+    try {
+      // Match only synthetic catalog fixtures in the disposable test database.
+      const inventory = await matchRequestedItemsAgainstInventory([{ name: 'Rice', quantity: '1', unit: 'kg' }]);
+      assert.equal(inventory.allAvailable, true);
+      const alias = '9007199254740990';
+      const quote = await createQuotationOrder({
+        customerName: 'Telegram Customer', telegram: { userId: alias, chatId: alias, updateId: '444001' },
+        quotationItems: inventory.matched, totalAmount: inventory.totalAmount,
+      });
+      const path = '/api/orders/' + quote.orderId;
+      const awaiting = (await (await open(path)).json()).order;
+      assert.equal(awaiting.customerName, 'Telegram Customer');
+      assert.equal(awaiting.customerId, '');
+      assert.equal(awaiting.status, 'awaiting_confirmation');
+      assert.equal(awaiting.telegram, undefined);
+
+      const confirmed = await confirmOrderQuotation(quote.orderId, { callbackId: 'synthetic-confirm' });
+      assert.equal(confirmed.outcome, 'confirmed');
+      const customerId = confirmed.customer.id;
+      const pending = (await (await open('/api/orders')).json()).orders.find((order) => order.orderId === quote.orderId);
+      assert.deepEqual([pending.customerId, pending.customerName, pending.status], [customerId, 'Telegram Customer', 'pending']);
+      assert.equal(pending.telegram, undefined);
+      const update = (action, body = {}) => fetch(publicBase + path + '/' + action, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: origin },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+      });
+      const accepted = await update('accept');
+      assert.equal(accepted.status, 200);
+      assert.equal((await accepted.json()).order.customerId, customerId);
+      const completion = await update('complete', { payment: { mode: 'paid', method: 'cash' } });
+      assert.equal(completion.status, 200);
+      const completed = (await completion.json()).order;
+      assert.deepEqual([completed.customerId, completed.customerName, completed.status], [customerId, 'Telegram Customer', 'completed']);
+      assert.equal(completed.telegram, undefined);
+      const dashboardAfter = await (await open('/api/dashboard')).json();
+      const linked = dashboardAfter.customers.find((customer) => customer.id === customerId);
+      assert.equal(linked.name, 'Telegram Customer');
+      assert.equal(linked.telegramChatId, undefined);
+    } finally {
+      await mongoose.disconnect();
+    }
   } finally {
     await stop(hosted);
     await stop(mongod);

@@ -510,6 +510,8 @@ export default function App() {
                 onCreateOrder={handleCreateOrder}
                 onTransitionOrder={handleTransitionOrder}
                 onInspectOrder={handleInspectOrder}
+                customers={customers}
+                onViewCustomerHisaab={(customer) => { setSearchQuery(''); handleSelectCustomerHisaab(customer); }}
                 sampleWorkspace={sampleWorkspace}
               />
             )}
