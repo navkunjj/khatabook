@@ -94,6 +94,7 @@ export function createHostedCatalogParser({ listCatalog = listActiveCatalog } = 
       return {
         ...empty, language: stock.language, intent: 'stock_inquiry',
         stockMatch: !stock.term ? 'missing' : found.length === 1 ? 'found' : found.length ? 'ambiguous' : 'not_found',
+        ...(stock.term && !found.length ? { demandItems: [{ name: stock.term, reason: 'unknown_product' }] } : {}),
         items: found.slice(0, 4).map((p) => ({ name: p.name, productId: p.productId, unit: p.unit })),
       };
     }
@@ -149,9 +150,7 @@ export function createHostedCatalogParser({ listCatalog = listActiveCatalog } = 
       const found = matches(name);
       if (found.length > 1) return clarify;
       if (!found.length) {
-        const safe = knownGroceryDemand.get(name);
-        // No free-form customer message becomes inventory demand.
-        if (!safe) return clarify;
+        const safe = knownGroceryDemand.get(name) || name;
         demandItems.push({ name: safe, quantity: qty, unit: unitAliases.get(unit) || '', reason: 'unknown_product' });
         continue;
       }

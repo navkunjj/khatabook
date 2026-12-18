@@ -18,6 +18,7 @@ export function Sidebar({
   pendingOrderCount,
   lowStockAlertCount,
   reminderCount,
+  demandCount = 0,
   privateShop = false,
   open,
   onClose,
@@ -40,7 +41,7 @@ export function Sidebar({
       count: pendingOrderCount,
       alert: pendingOrderCount > 0,
     },
-    ...(privateShop ? [{ id: 'product-demand', label: 'Product Demand', icon: <InventoryIcon /> }] : []),
+    { id: 'product-demand', label: 'Product Demand', icon: <InventoryIcon />, count: demandCount || undefined, alert: demandCount > 0 },
     { id: 'reminders', label: 'Telegram Reminders', icon: <BellIcon />, count: reminderCount, alert: true },
     { id: 'settings', label: 'Settings', icon: <SettingsIcon /> },
   ];

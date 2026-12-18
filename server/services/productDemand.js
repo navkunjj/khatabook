@@ -15,7 +15,7 @@ const demandSchema = new mongoose.Schema({
   customerKey: { type: String, required: true },
   reason: { type: String, enum: [...REASONS], required: true },
   requestedAt: { type: Date, required: true },
-  expiresAt: { type: Date, required: true },
+  expiresAt: { type: Date },
 }, { versionKey: false, collection: 'product_demand_events' });
 demandSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 demandSchema.index({ requestedAt: -1 });
@@ -58,16 +58,8 @@ export function createProductDemandService({
         !Number.isSafeInteger(Number(update)) || !Array.isArray(items)) return { recorded: 0 };
     const now = new Date(clock());
     const customerKey = hash('customer', chat);
-    const since = new Date(now.valueOf() - DAY);
-    // A tiny store does not need arbitrarily many demand events or unlimited repeats.
-    const [customerDay, shopDay] = await Promise.all([
-      events.countDocuments({ customerKey, requestedAt: { $gte: since } }, { limit: 10 }),
-      events.countDocuments({ requestedAt: { $gte: since } }, { limit: 500 }),
-    ]);
-    let remaining = Math.min(10 - customerDay, 500 - shopDay, 5);
     let recorded = 0;
-    for (const item of items.slice(0, 5)) {
-      if (remaining < 1) break;
+    for (const item of items) {
       const productName = cleanLabel(item?.name);
       if (!productName || !REASONS.has(item?.reason)) continue;
       const itemId = typeof item.productId === 'string' && catalogId.test(item.productId) ? item.productId : null;
@@ -76,14 +68,13 @@ export function createProductDemandService({
       try {
         await events.create({
           _id: id, productKey, productName, customerKey,
-          reason: item.reason, requestedAt: now, expiresAt: new Date(now.valueOf() + RETENTION),
+          reason: item.reason, requestedAt: now,
         });
       } catch (error) {
         if (error?.code === 11000) continue;
         throw error;
       }
       recorded += 1;
-      remaining -= 1;
 
       if (typeof notify !== 'function') continue;
       const customers = await events.distinct('customerKey', { productKey, requestedAt: { $gte: new Date(now.valueOf() - RETENTION) } });
@@ -120,9 +111,7 @@ export function createProductDemandService({
   }
 
   async function list() {
-    const since = new Date(new Date(clock()).valueOf() - RETENTION);
     return events.aggregate([
-      { $match: { requestedAt: { $gte: since } } },
       { $sort: { requestedAt: -1, _id: 1 } },
       { $group: {
         _id: { productKey: '$productKey', customerKey: '$customerKey' },
@@ -136,7 +125,6 @@ export function createProductDemandService({
         requestCount: { $sum: '$requestCount' }, uniqueCustomers: { $sum: 1 },
       } },
       { $sort: { uniqueCustomers: -1, requestCount: -1, lastRequestedAt: -1, _id: 1 } },
-      { $limit: 50 },
       { $project: { _id: 0, productName: 1, lastRequestedAt: 1, reason: 1, requestCount: 1, uniqueCustomers: 1 } },
     ]).option({ maxTimeMS: 3500 });
   }
@@ -151,7 +139,7 @@ export function createProductDemandRouter({ service } = {}) {
   router.get('/', async (_req, res, next) => {
     try {
       const products = await service.list();
-      return res.set('Cache-Control', 'private, no-store').json({ windowDays: 30, products });
+      return res.set('Cache-Control', 'no-store').json({ products });
     } catch (error) {
       return next(error);
     }

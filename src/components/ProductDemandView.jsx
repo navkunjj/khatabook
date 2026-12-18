@@ -29,12 +29,16 @@ export default function ProductDemandView() {
       });
     return () => controller.abort();
   }, [attempt]);
+  useEffect(() => {
+    const timer = setInterval(() => setAttempt((n) => n + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
     <section className="demand-view" aria-labelledby="stock-demand-title">
       <header className="demand-header">
         <h1 id="stock-demand-title">Stock demand</h1>
-        <span className="demand-period">Last 30 days</span>
+        <span className="demand-period">All requests</span>
       </header>
       {data.status === 'loading' && <p className="demand-state" role="status">Loading stock demand…</p>}
       {data.status === 'error' && (

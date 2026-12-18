@@ -29,7 +29,7 @@ test('local parser handles colloquial, Hindi and Bengali quantities without conv
   assert.equal((await ambiguous('2 L oil dena')).intent, 'needs_clarification');
   assert.deepEqual((await parse('2 kg butter')).demandItems,
     [{ name: 'Butter', quantity: '2', unit: 'kg', reason: 'unknown_product' }]);
-  assert.equal((await parse('2 kg My Private Name')).demandItems, undefined);
+  assert.equal((await parse('2 kg unfamiliar product')).demandItems[0].name, 'unfamiliar product');
 });
 
 test('durable context writes only hashed key and bounded catalog reference, expires, and erases', async () => {

@@ -25,6 +25,16 @@ export default function App() {
   const [inventoryReady, setInventoryReady] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [activeView, setActiveView] = useState('overview');
+  const [demandCount, setDemandCount] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => fetch('/api/product-demand').then((res) => res.ok ? res.json() : null)
+      .then((data) => { if (active && Array.isArray(data?.products)) setDemandCount(data.products.length); })
+      .catch(() => {});
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [custFilter, setCustFilter] = useState('all');
@@ -416,6 +426,7 @@ export default function App() {
             (inventorySummary.lowStockCount || 0) + (inventorySummary.outOfStockCount || 0)
           }
           reminderCount={reminderCount}
+          demandCount={demandCount}
           privateShop={privateShop}
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -522,7 +533,7 @@ export default function App() {
               />
             )}
 
-            {privateShop && activeView === 'product-demand' && <ProductDemandView />}
+            {activeView === 'product-demand' && <ProductDemandView />}
 
             {activeView === 'reminders' && (
               <RemindersView

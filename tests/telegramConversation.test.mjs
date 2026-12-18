@@ -37,6 +37,23 @@ function setup(overrides = {}) {
   return { send, messages, lookups, changePrice: (next) => { price = next; } };
 }
 
+test('missing catalog inquiries and order items create demand events', async () => {
+  const events = [];
+  const { send } = setup({
+    parseMessage: async (text) => text === 'price'
+      ? { intent: 'price_inquiry', language: 'en', items: [{ name: 'Saffron' }] }
+      : { intent: 'create_order', language: 'en', items: [{ name: 'Saffron', quantity: '2', unit: 'g' }] },
+    lookupProducts: async () => [{ query: 'Saffron', status: 'not_found', matches: [] }],
+    matchInventory: async () => ({ allAvailable: false, ambiguous: [], unavailable: [{ reason: 'not_found', requestedName: 'Saffron', requestedQuantity: '2', unit: 'g' }] }),
+    onProductDemand: async (event) => events.push(event),
+  });
+  await send('price');
+  await send('order');
+  assert.equal(events.length, 2);
+  assert.equal(events[0].items[0].name, 'Saffron');
+  assert.equal(events[1].items[0].reason, 'unknown_product');
+});
+
 test('private conversation sends generated AI reply and reports failure honestly', async () => {
   const { send, messages } = setup({
     interpretConversation: async () => ({ route: 'shop_only', language: 'hinglish', tone: 'warm' }),

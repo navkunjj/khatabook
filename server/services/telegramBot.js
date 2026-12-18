@@ -1001,6 +1001,7 @@ export function createTelegramBot({
             (!candidate.productId || product.productId === candidate.productId) &&
             Number.isFinite(product.availableStock) && Number.isFinite(product.sellingPrice) && product.sellingPrice >= 0);
         const product = exact.length === 1 ? exact[0] : null;
+        if (parsed.stockMatch === 'not_found') await recordDemand(parsed.demandItems);
         if (product?.availableStock > 0) {
           await remember('product', responseLanguage, product.name);
         } else {
@@ -1012,6 +1013,8 @@ export function createTelegramBot({
 
       if (parsed.intent === 'price_inquiry') {
         const results = await lookupProducts(parsed.items);
+        await recordDemand(results.filter((entry) => entry.status === 'not_found' || entry.status === 'inactive')
+          .map((entry) => ({ name: entry.query, reason: 'unknown_product' })));
         await remember('product', responseLanguage, singleCatalogProduct(results));
         await sendReply(chatId, buildPriceLookupMessage(results, responseLanguage), messageId);
         return { status: 'price_inquiry_sent' };
@@ -1129,6 +1132,11 @@ export function createTelegramBot({
 
       if (parsed.intent === 'needs_clarification') {
         await recordDemand(parsed.demandItems);
+        if (Array.isArray(parsed.items) && parsed.items.length) {
+          const candidates = await lookupProducts(parsed.items);
+          await recordDemand(candidates.filter((entry) => entry.status === 'not_found' || entry.status === 'inactive')
+            .map((entry) => ({ name: entry.query, reason: 'unknown_product' })));
+        }
         await sendReply(
           chatId,
           parsed.clarificationQuestion ||
@@ -1147,10 +1155,10 @@ export function createTelegramBot({
 
       if (!inventoryCheck.allAvailable) {
         const outOfStock = (inventoryCheck.unavailable || [])
-          .filter((item) => item.reason === 'out_of_stock' && item.productName)
+          .filter((item) => ['out_of_stock', 'not_found', 'inactive'].includes(item.reason) && (item.productName || item.requestedName))
           .map((item) => ({
-            name: item.productName, quantity: String(item.requestedQuantity ?? ''),
-            unit: item.unit || '', reason: 'out_of_stock',
+            name: item.productName || item.requestedName, quantity: String(item.requestedQuantity ?? ''),
+            unit: item.unit || '', reason: item.reason === 'out_of_stock' ? 'out_of_stock' : 'unknown_product',
           }));
         await recordDemand(outOfStock);
         const detail = buildAvailabilityIssueMessage(inventoryCheck);

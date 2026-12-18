@@ -23,7 +23,7 @@ import { getCustomerLedger, recordManualLedgerEntry } from './server/services/bo
 import { createHostedAccess, getHostedDemoDatabase } from './server/services/hostedAccess.js';
 import { createHostedTelegramWebhook } from './server/services/hostedTelegramWebhook.js';
 import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
-import { createOwnerDemandNotifier } from './server/services/hostedShopRuntime.js';
+import { createProductDemandService, createProductDemandRouter } from './server/services/productDemand.js';
 import { ownerTelegramConfig, createOwnerTelegramWebhook } from './server/services/ownerTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
@@ -46,11 +46,8 @@ if (hostedDemo && !existsSync(indexPath)) {
   throw new Error('Production build missing: run npm run build before npm start.');
 }
 const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : {});
-const demandModule = privateShop ? await import('./server/services/productDemand.js') : null;
-const productDemand = demandModule?.createProductDemandService({
-  secret: process.env.PRODUCT_DEMAND_HMAC_SECRET,
-  notify: createOwnerDemandNotifier(),
-});
+const demandSecret = process.env.PRODUCT_DEMAND_HMAC_SECRET || process.env.TELEGRAM_BOT_TOKEN || '';
+const productDemand = demandSecret.length >= 32 ? createProductDemandService({ secret: demandSecret }) : null;
 const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
   mode: 'production',
   env: publicDemo ? {
@@ -76,7 +73,7 @@ if (ownerTelegram) app.use('/api/telegram/owner/webhook', createOwnerTelegramWeb
 if (hostedDemo) app.use(hostedAccess.middleware);
 app.use(express.json({ limit: publicDemo ? '16kb' : '100kb' }));
 // Mounted after global shopkeeper authentication; the sample site never exposes it.
-if (productDemand) app.use('/api/product-demand', demandModule.createProductDemandRouter({ service: productDemand }));
+if (productDemand) app.use('/api/product-demand', createProductDemandRouter({ service: productDemand }));
 
 const shopSchema = new mongoose.Schema(
   {
