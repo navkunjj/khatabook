@@ -1,6 +1,6 @@
 # Hosted Khatabook demos
 
-## Login-free buildathon demo on Railway
+## Login-free sample workspace on Railway
 
 This public demo is only for synthetic test data. It serves React and Express from one container and runs a private, loopback-bound MongoDB inside the same container. No MongoDB service, Atlas account, database credential, or attached volume is needed. Data is shared while the deployment is running and resets on redeploy.
 

@@ -218,16 +218,10 @@ export default function App() {
   }
 
   async function handleCreateCustomer(customerData) {
-    try {
-      const { customer } = await khataApi.createCustomer(customerData);
-      setCustomers((prev) => [customer, ...prev]);
-      setSelectedCustomerId(customer.id);
-      showSyncMessage('Customer saved to MongoDB');
-      return true;
-    } catch (error) {
-      showSyncMessage(error.message || 'Could not save customer.');
-      return false;
-    }
+    const { customer } = await khataApi.createCustomer(customerData);
+    setCustomers((prev) => [customer, ...prev]);
+    setSelectedCustomerId(customer.id);
+    showSyncMessage('Customer saved.');
   }
 
   async function handleSaveShop(nextShop) {
