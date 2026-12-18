@@ -66,7 +66,7 @@ export function createTelegramReminderHandler({
         return fail(res, 409, 'TELEGRAM_NOT_LINKED', 'This customer has no linked private Telegram chat. They can confirm an order with the shop bot to link it.');
       }
       if (!telegramBot?.isConfigured()) {
-        return fail(res, 503, 'TELEGRAM_UNAVAILABLE', 'The shop's Telegram bot is not configured.');
+        return fail(res, 503, 'TELEGRAM_UNAVAILABLE', 'The shop’s Telegram bot is not configured.');
       }
 
       const now = clock();

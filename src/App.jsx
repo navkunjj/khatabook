@@ -431,10 +431,10 @@ export default function App() {
           <main className="main-content" id="main-content">
             {publicDemo && (
               <div className="sync-banner" role="status">
-                Public buildathon demo � Changes are shared and reset on redeploy. Use sample names and dummy numbers like 0000000002. Don't enter real customer or payment details.
+                Public buildathon demo · Changes are shared and reset on redeploy. Use sample names and dummy numbers like 0000000002. Don’t enter real customer or payment details.
               </div>
             )}
-            {isLoading && <div className="sync-banner" role="status">Loading your khata.</div>}
+            {isLoading && <div className="sync-banner" role="status">Loading your khata…</div>}
             {!isLoading && syncMessage && <div className="sync-banner" role="status">{syncMessage}</div>}
             {activeView === 'overview' && (
               <OverviewView
