@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './Icons';
 import { buildReminderMessage } from '../utils/reminderBuilder';
+import { useI18n } from '../utils/i18n.jsx';
 
 function useDialogSync(dialogRef, isOpen, onClose) {
   useEffect(() => {
@@ -25,9 +26,10 @@ function useDialogSync(dialogRef, isOpen, onClose) {
 }
 
 export function WorkspaceNotice({ children, phone = false }) {
+  const { t } = useI18n();
   return (
     <p className="workspace-notice" role="note">
-      <strong>Shared sample workspace.</strong>
+      <strong>{t('sampleWorkspaceTitle')}</strong>
       {' '}{children || (phone
         ? 'Use sample details only, e.g. a phone number like 0000000002.'
         : 'Use sample details only. Others can see saved changes.')}
@@ -36,6 +38,7 @@ export function WorkspaceNotice({ children, phone = false }) {
 }
 
 export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspace }) {
+  const { t } = useI18n();
   const dlgRef = useRef(null);
   const nameRef = useRef(null);
   const phoneRef = useRef(null);
@@ -94,8 +97,8 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
     >
       <form className="modal-card" onSubmit={handleSubmit} noValidate>
         <div className="modal-head">
-          <h2 id="customer-modal-title">Add New Customer</h2>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
+          <h2 id="customer-modal-title">{t('addNewCustomerTitle')}</h2>
+          <button className="icon-btn" type="button" onClick={onClose} aria-label={t('close')}>
             <CloseIcon />
           </button>
         </div>
@@ -103,7 +106,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
         <div className="modal-body">
           <div className="field">
             <label className="field-label" htmlFor="new-cust-name">
-              Customer name
+              {t('customerNameLabel')}
             </label>
             <input
               ref={nameRef}
@@ -120,7 +123,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="new-cust-phone">
-                Mobile number
+                {t('mobileNumberLabel')}
               </label>
               <input
                 ref={phoneRef}
@@ -137,7 +140,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
             </div>
             <div className="field">
               <label className="field-label" htmlFor="new-cust-opening">
-                Opening balance (₹)
+                {t('openingBalanceLabel')}
               </label>
               <input
                 id="new-cust-opening"
@@ -152,7 +155,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
           </div>
 
           <div className="field">
-            <span className="field-label">Opening balance type</span>
+            <span className="field-label">{t('openingBalanceTypeLabel')}</span>
             <div className="radio-pair">
               <label className="radio-card">
                 <input
@@ -162,7 +165,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
                   checked={openingType === 'udhaar'}
                   onChange={() => setOpeningType('udhaar')}
                 />
-                <span>Lena Hai (Udhaar)</span>
+                <span>{t('openingUdhaar')}</span>
               </label>
               <label className="radio-card">
                 <input
@@ -172,7 +175,7 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
                   checked={openingType === 'jama'}
                   onChange={() => setOpeningType('jama')}
                 />
-                <span>Dena Hai (Advance)</span>
+                <span>{t('openingDena')}</span>
               </label>
             </div>
           </div>
@@ -184,10 +187,10 @@ export function CustomerModal({ isOpen, onClose, onCreateCustomer, sampleWorkspa
 
         <div className="modal-foot">
           <button className="btn btn--secondary" type="button" onClick={onClose}>
-            Cancel
+            {t('cancel')}
           </button>
           <button className="btn btn--primary" type="submit">
-            Add Customer
+            {t('addCustomer')}
           </button>
         </div>
       </form>
@@ -204,6 +207,7 @@ export function EntryModal({
   onClose,
   onSaveEntry,
 }) {
+  const { t } = useI18n();
   const dlgRef = useRef(null);
   const amountRef = useRef(null);
   const [entryType, setEntryType] = useState(initialType || 'udhaar');
@@ -255,15 +259,15 @@ export function EntryModal({
     >
       <form className="modal-card" onSubmit={handleSubmit} noValidate>
         <div className="modal-head">
-          <h2 id="entry-modal-title">Add Khata Entry</h2>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
+          <h2 id="entry-modal-title">{t('addKhataEntryTitle')}</h2>
+          <button className="icon-btn" type="button" onClick={onClose} aria-label={t('close')}>
             <CloseIcon />
           </button>
         </div>
 
         <div className="modal-body">
           <div className="field">
-            <span className="field-label">What happened?</span>
+            <span className="field-label">{t('whatHappenedLabel')}</span>
             <div className="radio-pair">
               <label className="radio-card">
                 <input
@@ -273,7 +277,7 @@ export function EntryModal({
                   checked={entryType === 'udhaar'}
                   onChange={() => setEntryType('udhaar')}
                 />
-                <span>Udhaar Diya (Given)</span>
+                <span>{t('filterUdhaarGiven')}</span>
               </label>
               <label className="radio-card">
                 <input
@@ -283,14 +287,14 @@ export function EntryModal({
                   checked={entryType === 'jama'}
                   onChange={() => setEntryType('jama')}
                 />
-                <span>Payment Mila (Received)</span>
+                <span>{t('filterPaymentReceived')}</span>
               </label>
             </div>
           </div>
 
           <div className="field">
             <label className="field-label" htmlFor="entry-cust-select">
-              Select customer
+              {t('selectCustomerLabel')}
             </label>
             <select
               id="entry-cust-select"
@@ -300,11 +304,11 @@ export function EntryModal({
               required
             >
               {customers.length === 0 ? (
-                <option value="">No customers yet</option>
+                <option value="">{t('noCustomersOption')}</option>
               ) : (
                 customers.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.phone || 'No phone'})
+                    {c.name} ({c.phone || t('noPhoneProvided')})
                   </option>
                 ))
               )}
@@ -314,7 +318,7 @@ export function EntryModal({
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="entry-amount">
-                Amount (₹)
+                {t('amountPlaceholder')}
               </label>
               <input
                 ref={amountRef}
@@ -331,7 +335,7 @@ export function EntryModal({
             </div>
             <div className="field">
               <label className="field-label" htmlFor="entry-note">
-                Items or note
+                {t('itemsOrNoteLabel')}
               </label>
               <input
                 id="entry-note"
@@ -345,9 +349,9 @@ export function EntryModal({
 
           {entryType === 'jama' && (
             <div className="field">
-              <label className="field-label" htmlFor="entry-payment-method">Payment method</label>
+              <label className="field-label" htmlFor="entry-payment-method">{t('paymentMethodLabel')}</label>
               <select id="entry-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                <option value="unknown">Not recorded</option><option value="cash">Cash</option><option value="upi">UPI</option>
+                <option value="unknown">{t('notRecorded')}</option><option value="cash">{t('cash')}</option><option value="upi">{t('upi')}</option>
               </select>
             </div>
           )}
@@ -358,10 +362,10 @@ export function EntryModal({
 
         <div className="modal-foot">
           <button className="btn btn--secondary" type="button" onClick={onClose}>
-            Cancel
+            {t('cancel')}
           </button>
           <button className="btn btn--primary" type="submit">
-            Save Entry
+            {t('saveEntry')}
           </button>
         </div>
       </form>
@@ -370,6 +374,7 @@ export function EntryModal({
 }
 
 export function ReminderModal({ customer, shop, privateShop = false, onPreview, onClose, onSend }) {
+  const { t } = useI18n();
   const dlgRef = useRef(null);
   const sendingRef = useRef(false);
   const [message, setMessage] = useState('');
@@ -426,26 +431,26 @@ export function ReminderModal({ customer, shop, privateShop = false, onPreview, 
       onClick={(e) => { if (e.target === dlgRef.current && !sendingRef.current) onClose(); }}>
       <form className="modal-card" onSubmit={sendReminder}>
         <div className="modal-head">
-          <h2 id="reminder-modal-title">Telegram Payment Reminder</h2>
-          <button className="icon-btn" type="button" onClick={onClose} disabled={sending} aria-label="Close"><CloseIcon /></button>
+          <h2 id="reminder-modal-title">{t('telegramReminderTitle')}</h2>
+          <button className="icon-btn" type="button" onClick={onClose} disabled={sending} aria-label={t('close')}><CloseIcon /></button>
         </div>
         <div className="modal-body">
           <div className="wa-preview-meta">
-            <span>To: <strong>{customer?.name}</strong></span>
+            <span>{t('toLabel')} <strong>{customer?.name}</strong></span>
             {customer?.telegramUsername && <span>@{customer.telegramUsername}</span>}
           </div>
-          {!customer?.telegramChatId && <p>Customer must start your bot and be linked before you can send a reminder.</p>}
+          {!customer?.telegramChatId && <p>{t('mustStartBot')}</p>}
           <div className="field">
-            <label className="field-label" htmlFor="telegram-message-text">Message preview</label>
+            <label className="field-label" htmlFor="telegram-message-text">{t('messagePreviewLabel')}</label>
             <textarea id="telegram-message-text" rows={4} maxLength={1000} value={message}
               disabled={sending || sent || previewLoading} readOnly={privateShop} onChange={(e) => setMessage(e.target.value)} required />
           </div>
-          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{previewLoading ? 'Checking the current balance…' : feedback}</p>
+          <p className={`wa-status${isSendError ? ' reminder-feedback--error' : ''}`} role={isSendError ? 'alert' : 'status'}>{previewLoading ? t('checkingBalance') : feedback}</p>
         </div>
         <div className="modal-foot">
-          <button className="btn btn--secondary" type="button" onClick={onClose} disabled={sending}>{sent ? 'Done' : 'Cancel'}</button>
+          <button className="btn btn--secondary" type="button" onClick={onClose} disabled={sending}>{sent ? t('done') : t('cancel')}</button>
           <button className="btn btn--primary" type="submit" disabled={!customer?.telegramChatId || !message.trim() || previewLoading || sending || sent}>
-            {sending ? 'Sending…' : sent ? 'Sent' : 'Send via Telegram'}
+            {sending ? t('sending') : sent ? t('sent') : t('sendViaTelegram')}
           </button>
         </div>
       </form>

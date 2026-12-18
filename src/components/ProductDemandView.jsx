@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { InventoryIcon } from './Icons';
+import { useI18n } from '../utils/i18n.jsx';
 import './product-demand.css';
 
 const date = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
 });
 const prettyDate = (value) => value && Number.isFinite(new Date(value).getTime()) ? date.format(new Date(value)) : '—';
-const reasons = { out_of_stock: 'Out of stock', unknown_product: 'Not stocked' };
 
 export default function ProductDemandView() {
+  const { t } = useI18n();
+  const reasons = { out_of_stock: t('reasonOutOfStock'), unknown_product: t('reasonNotStocked') };
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState({ products: [], status: 'loading' });
   useEffect(() => {
@@ -37,19 +39,19 @@ export default function ProductDemandView() {
   return (
     <section className="demand-view" aria-labelledby="stock-demand-title">
       <header className="demand-header">
-        <h1 id="stock-demand-title">Stock demand</h1>
-        <span className="demand-period">All requests</span>
+        <h1 id="stock-demand-title">{t('stockDemandTitle')}</h1>
+        <span className="demand-period">{t('allRequests')}</span>
       </header>
-      {data.status === 'loading' && <p className="demand-state" role="status">Loading stock demand…</p>}
+      {data.status === 'loading' && <p className="demand-state" role="status">{t('loadingDemand')}</p>}
       {data.status === 'error' && (
         <div className="demand-state" role="alert">
-          Couldn’t load stock demand.{' '}
-          <button className="demand-retry" type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+          {t('demandError')}{' '}
+          <button className="demand-retry" type="button" onClick={() => setAttempt((n) => n + 1)}>{t('tryAgain')}</button>
         </div>
       )}
       {data.status === 'ready' && !data.products.length && (
         <div className="demand-state">
-          <InventoryIcon /> <span>No requests for unavailable products yet.</span>
+          <InventoryIcon /> <span>{t('noDemandYet')}</span>
         </div>
       )}
       {!!data.products.length && (
@@ -59,14 +61,14 @@ export default function ProductDemandView() {
               <div className="demand-product">
                 <strong>{item.productName}</strong>
                 <span className={'demand-badge ' + (item.reason === 'out_of_stock' ? 'demand-badge--out' : '')}>
-                  {reasons[item.reason] || 'Unavailable'}
+                  {reasons[item.reason] || t('reasonUnavailable')}
                 </span>
-                {item.uniqueCustomers >= 3 && <span className="demand-badge demand-badge--priority">High demand</span>}
+                {item.uniqueCustomers >= 3 && <span className="demand-badge demand-badge--priority">{t('highDemand')}</span>}
               </div>
               <dl className="demand-metrics">
-                <div><dt>Customers</dt><dd>{item.uniqueCustomers}</dd></div>
-                <div><dt>Requests</dt><dd>{item.requestCount}</dd></div>
-                <div><dt>Last request</dt><dd>{prettyDate(item.lastRequestedAt)}</dd></div>
+                <div><dt>{t('customersLabel')}</dt><dd>{item.uniqueCustomers}</dd></div>
+                <div><dt>{t('requestsLabel')}</dt><dd>{item.requestCount}</dd></div>
+                <div><dt>{t('lastRequestLabel')}</dt><dd>{prettyDate(item.lastRequestedAt)}</dd></div>
               </dl>
             </li>
           ))}

@@ -9,6 +9,7 @@ import {
   UsersIcon,
 } from './Icons';
 import { getOwnerInitials } from '../data/initialKhata';
+import { useI18n } from '../utils/i18n.jsx';
 
 export function Sidebar({
   shop,
@@ -23,32 +24,33 @@ export function Sidebar({
   open,
   onClose,
 }) {
+  const { t } = useI18n();
   const navItems = [
-    { id: 'overview', label: 'Overview', icon: <HomeIcon /> },
-    { id: 'customers', label: 'Customers', icon: <UsersIcon />, count: customerCount },
-    { id: 'transactions', label: 'Transactions', icon: <TransferIcon /> },
+    { id: 'overview', label: t('navOverview'), icon: <HomeIcon /> },
+    { id: 'customers', label: t('navCustomers'), icon: <UsersIcon />, count: customerCount },
+    { id: 'transactions', label: t('navTransactions'), icon: <TransferIcon /> },
     {
       id: 'inventory',
-      label: 'Inventory & Products',
+      label: t('navInventory'),
       icon: <InventoryIcon />,
       count: lowStockAlertCount > 0 ? lowStockAlertCount : undefined,
       alert: lowStockAlertCount > 0,
     },
     {
       id: 'orders',
-      label: 'Order Requests',
+      label: t('navOrders'),
       icon: <OrdersIcon />,
       count: pendingOrderCount,
       alert: pendingOrderCount > 0,
     },
-    { id: 'product-demand', label: 'Product Demand', icon: <InventoryIcon />, count: demandCount || undefined, alert: demandCount > 0 },
-    { id: 'reminders', label: 'Telegram Reminders', icon: <BellIcon />, count: reminderCount, alert: true },
-    { id: 'settings', label: 'Settings', icon: <SettingsIcon /> },
+    { id: 'product-demand', label: t('navProductDemand'), icon: <InventoryIcon />, count: demandCount || undefined, alert: demandCount > 0 },
+    { id: 'reminders', label: t('navReminders'), icon: <BellIcon />, count: reminderCount, alert: true },
+    { id: 'settings', label: t('navSettings'), icon: <SettingsIcon /> },
   ];
 
   return (
     <>
-      <aside className="sidebar" id="app-sidebar" data-open={String(open)} aria-label="Main navigation">
+      <aside className="sidebar" id="app-sidebar" data-open={String(open)} aria-label={t('mainNavLabel')}>
         <div className="sidebar-top">
           <a
             className="brand"
@@ -100,7 +102,7 @@ export function Sidebar({
             </span>
             <div className="owner-meta">
               <span className="owner-name">{shop.ownerName}</span>
-              <span className="owner-role">Shop Owner</span>
+              <span className="owner-role">{t('shopOwner')}</span>
             </div>
           </div>
         </div>

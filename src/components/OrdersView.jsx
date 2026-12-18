@@ -3,6 +3,7 @@ import { CloseIcon } from './Icons';
 import { WorkspaceNotice } from './Modals';
 import { formatIndiaDateTime } from '../utils/businessTime';
 import { telegramHandle } from '../utils/customerContact';
+import { useI18n } from '../utils/i18n.jsx';
 
 const OPEN_ORDER_STATUSES = ['awaiting_confirmation', 'pending', 'accepted'];
 const STATUS_TABS = [
@@ -58,7 +59,7 @@ function orderTelegramHandle(order, linkedCustomer, privateShop) {
 }
 
 function khataLabel(order) {
-  return order.customerId ? 'Khata unavailable' : 'Not linked to a khata';
+  return order.customerId ? 'Ledger unavailable' : 'Not linked to a ledger';
 }
 
 function formatItemQuantity(item) {
@@ -88,7 +89,26 @@ function useDialogSync(dialogRef, isOpen, onClose) {
 }
 
 function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClose, onTransition, privateShop }) {
+  const { t } = useI18n();
   const dlgRef = useRef(null);
+  const statusLabels = {
+    open: t('statusOpen'),
+    awaiting_confirmation: t('statusAwaitingConfirmation'),
+    pending: t('statusPending'),
+    accepted: t('statusAccepted'),
+    rejected: t('statusRejected'),
+    completed: t('statusCompleted'),
+    cancelled: t('statusCancelled'),
+    expired: t('statusExpired'),
+  };
+  const confLabels = {
+    not_required: t('confNotRequired'),
+    pending: t('confPending'),
+    confirmed: t('confConfirmed'),
+    cancelled: t('confCancelled'),
+    expired: t('confExpired'),
+    reconfirmation_required: t('confReconfirm'),
+  };
   const [actionNote, setActionNote] = useState('');
   const [paymentMode, setPaymentMode] = useState('');
   const [partialAmount, setPartialAmount] = useState('');
@@ -146,14 +166,14 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
           <div className="modal-head">
             <div>
               <h2 id="order-detail-title" className="num">
-                Order {order.orderId}
+                {t('orderModalTitle', { orderId: order.orderId })}
               </h2>
             </div>
             <div className="order-modal-head-right">
               <span className={`order-status order-status--${order.status}`}>
-                {STATUS_LABELS[order.status] || order.status}
+                {statusLabels[order.status] || order.status}
               </span>
-              <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
+              <button className="icon-btn" type="button" onClick={onClose} aria-label={t('close')}>
                 <CloseIcon />
               </button>
             </div>
@@ -162,34 +182,34 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
           <div className="modal-body">
             <div className="order-detail-grid">
               <div className="order-detail-cell">
-                <span className="order-detail-label">Customer</span>
+                <span className="order-detail-label">{t('colCustomer')}</span>
                 <span className="order-detail-val">{customerDisplayName(order, linkedCustomer)}</span>
                 {orderTelegramHandle(order, linkedCustomer, privateShop) && <span className="order-cust-meta">{orderTelegramHandle(order, linkedCustomer, privateShop)}</span>}
                 {linkedCustomer && onViewHisaab ? (
                   <button className="link-btn order-khata-link" type="button" onClick={() => onViewHisaab(linkedCustomer)}>
-                    View hisaab
+                    {t('viewHisaab')}
                   </button>
-                ) : <span className="order-cust-meta">{khataLabel(order)}</span>}
+                ) : <span className="order-cust-meta">{order.customerId ? t('khataUnavailable') : t('notLinkedKhata')}</span>}
               </div>
               <div className="order-detail-cell">
                 <span className="order-detail-label">Source</span>
-                <span className="order-detail-val">{orderSourceLabel(order.source)}</span>
+                <span className="order-detail-val">{order.source === 'web' ? t('shopEntrySource') : orderSourceLabel(order.source)}</span>
               </div>
               <div className="order-detail-cell">
-                <span className="order-detail-label">Requested (IST)</span>
+                <span className="order-detail-label">{t('colRequestedIst')}</span>
                 <span className="order-detail-val num">{formatOrderTime(order.requestedAt)}</span>
               </div>
               <div className="order-detail-cell">
-                <span className="order-detail-label">Order reference</span>
+                <span className="order-detail-label">{t('colOrder')}</span>
                 <span className="order-detail-val num">{order.orderId}</span>
               </div>
             </div>
 
             <div className="order-section">
               <div className="order-section-title">
-                Ordered Products &amp; Price Snapshot
+                {t('orderedProductsQty')}
                 {order.quotation?.totalAmount > 0
-                  ? ` · Total Quotation: ${fmtPrice(order.quotation.totalAmount)}`
+                  ? ` · ${t('colTotalAmount')}: ${fmtPrice(order.quotation.totalAmount)}`
                   : ''}
               </div>
               <ul className="order-items-box" role="list">
@@ -217,24 +237,22 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
             </div>
 
             <div className="order-tg-meta">
-              Customer confirmation:{' '}
+              {t('statusLabel')}:{' '}
               <strong>
-                {CONFIRMATION_LABELS[order.customerConfirmationStatus] ||
+                {confLabels[order.customerConfirmationStatus] ||
                   order.customerConfirmationStatus ||
-                  'Confirmed'}
+                  t('confConfirmed')}
               </strong>
-              {order.stockReservation?.reserved ? ' · Stock reserved' : ''}
-              {order.stockReservation?.deducted ? ' · Stock deducted' : ''}
             </div>
 
             <div className="order-section">
-              <div className="order-section-title" >Status History</div>
+              <div className="order-section-title">{t('statusHistory')}</div>
               <ul className="order-history-list" role="list">
                 {(order.statusHistory || []).map((entry, idx) => (
                   <li key={`${entry.status}-${idx}`} className="order-history-item">
                     <div className="order-history-top">
                       <span className={`order-status order-status--${entry.status}`}>
-                        {STATUS_LABELS[entry.status] || entry.status}
+                        {statusLabels[entry.status] || entry.status}
                       </span>
                       <span className="order-history-time num">
                         {formatOrderTime(entry.changedAt)}
@@ -247,8 +265,8 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
 
             {canPost && ['accepted', 'completed'].includes(order.status) && (
               <div className="order-section">
-                <div className="order-section-title">Payment and customer khata</div>
-                {syncPending ? <p role="alert">Payment was saved, but the khata update is pending. Retry below.</p> : (
+                <div className="order-section-title">Payment and customer ledger</div>
+                {syncPending ? <p role="alert">Payment was saved, but the ledger update is pending. Retry below.</p> : (
                   <>
                     <div className="field-row">
                       <div className="field">
@@ -258,7 +276,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                           <option value="">Choose payment status</option>
                           <option value="paid">Paid in full</option>
                           <option value="partial">Partially paid</option>
-                          <option value="udhaar">Udhaar (unpaid)</option>
+                          <option value="udhaar">Credit (unpaid)</option>
                         </select>
                       </div>
                       {['paid', 'partial'].includes(paymentMode) && (
@@ -319,7 +337,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                   disabled={isBusy}
                   onClick={() => runAction('reject')}
                 >
-                  Reject Order
+                  {t('rejectOrder')}
                 </button>
                 <button
                   className="btn btn--primary btn--sm"
@@ -327,7 +345,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                   disabled={isBusy}
                   onClick={() => runAction('accept')}
                 >
-                  Accept Order
+                  {t('acceptOrder')}
                 </button>
               </>
             )}
@@ -339,7 +357,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                   disabled={isBusy}
                   onClick={() => runAction('cancel')}
                 >
-                  Cancel &amp; Restore Stock
+                  {t('cancelAndRestore')}
                 </button>
                 <button
                   className="btn btn--primary btn--sm"
@@ -347,18 +365,18 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
                   disabled={isBusy}
                   onClick={() => runAction('complete')}
                 >
-                  Mark as Completed
+                  {t('completeOrderBtn')}
                 </button>
               </>
             )}
             {order.status === 'completed' && canPost && (
               <button className="btn btn--primary btn--sm" type="button" disabled={isBusy}
                 onClick={() => runAction('payment')}>
-                {syncPending ? 'Retry Khata Sync' : 'Save Payment Correction'}
+                {syncPending ? 'Retry Ledger Sync' : 'Save Payment Correction'}
               </button>
             )}
             <button className="btn btn--secondary btn--sm" type="button" onClick={onClose}>
-              Close
+              {t('close')}
             </button>
           </div>
         </div>
@@ -368,6 +386,7 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
 }
 
 function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
+  const { t } = useI18n();
   const dlgRef = useRef(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -456,8 +475,8 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
     >
       <form className="modal-card" onSubmit={handleSubmit} noValidate>
         <div className="modal-head">
-          <h2 id="create-order-title">New Order Request</h2>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
+          <h2 id="create-order-title">{t('newOrderModalTitle')}</h2>
+          <button className="icon-btn" type="button" onClick={onClose} aria-label={t('close')}>
             <CloseIcon />
           </button>
         </div>
@@ -467,7 +486,7 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="order-cust-name">
-                Customer name
+                {t('customerNameLabel')}
               </label>
               <input
                 id="order-cust-name"
@@ -480,7 +499,7 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="order-cust-phone">
-                Mobile number (optional)
+                {t('mobileNumberLabel')}
               </label>
               <input
                 id="order-cust-phone"
@@ -494,14 +513,14 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
 
           <div className="order-section">
             <div className="order-items-head">
-              <span className="field-label">Ordered products &amp; quantity</span>
+              <span className="field-label">{t('orderedProductsQty')}</span>
               <button
                 className="link-btn"
                 type="button"
                 onClick={addItemRow}
                 disabled={items.length >= 20}
               >
-                + Add item
+                {t('addItem')}
               </button>
             </div>
             <div className="order-item-inputs">
@@ -538,7 +557,7 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
 
           <div className="field">
             <label className="field-label" htmlFor="order-notes">
-              Customer notes (optional)
+              {t('customerNotesOpt')}
             </label>
             <textarea
               id="order-notes"
@@ -556,10 +575,10 @@ function CreateOrderModal({ isOpen, onClose, onCreateOrder, sampleWorkspace }) {
 
         <div className="modal-foot">
           <button className="btn btn--secondary" type="button" onClick={onClose}>
-            Cancel
+            {t('cancel')}
           </button>
           <button className="btn btn--primary" type="submit" disabled={submitting}>
-            {submitting ? 'Saving…' : 'Create Order Request'}
+            {submitting ? t('saving') : t('createOrderSubmit')}
           </button>
         </div>
       </form>
@@ -584,7 +603,35 @@ export function OrdersView({
   sampleWorkspace,
   privateShop = false,
 }) {
+  const { t } = useI18n();
   const [selectedOrderId, setSelectedOrderId] = useState('');
+  const tabLabels = {
+    open: t('tabOpenOrders'),
+    awaiting_confirmation: t('tabAwaitingConfirmation'),
+    pending: t('tabPendingOrders'),
+    accepted: t('tabAcceptedOrders'),
+    rejected: t('tabRejectedOrders'),
+    completed: t('tabCompletedOrders'),
+    cancelled: t('tabCancelled'),
+  };
+  const statusLabels = {
+    open: t('statusOpen'),
+    awaiting_confirmation: t('statusAwaitingConfirmation'),
+    pending: t('statusPending'),
+    accepted: t('statusAccepted'),
+    rejected: t('statusRejected'),
+    completed: t('statusCompleted'),
+    cancelled: t('statusCancelled'),
+    expired: t('statusExpired'),
+  };
+  const confLabels = {
+    not_required: t('confNotRequired'),
+    pending: t('confPending'),
+    confirmed: t('confConfirmed'),
+    cancelled: t('confCancelled'),
+    expired: t('confExpired'),
+    reconfirmation_required: t('confReconfirm'),
+  };
   const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -627,26 +674,26 @@ export function OrdersView({
   }
 
   return (
-    <section className="view-pane" aria-label="Order requests">
+    <section className="view-pane" aria-label={t('ordersAria')}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Order Requests</h1>
+          <h1 className="page-title">{t('ordersTitle')}</h1>
           <p className="page-sub">
-            Accept orders, record payment at completion, and update the customer khata automatically.
+            {t('ordersSubtitle')}
           </p>
         </div>
         <div className="orders-head-actions">
           <button className="btn btn--secondary btn--sm" type="button" onClick={onRefresh}>
-            Refresh
+            {t('refresh')}
           </button>
           <button className="btn btn--primary btn--sm" type="button" onClick={() => setCreateOpen(true)}>
-            + New Order
+            {t('newOrderBtn')}
           </button>
         </div>
       </div>
 
       <div className="orders-toolbar">
-        <div className="seg-group orders-seg-group" role="group" aria-label="Filter order requests">
+        <div className="seg-group orders-seg-group" role="group" aria-label={t('ordersAria')}>
           {STATUS_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -655,7 +702,7 @@ export function OrdersView({
               aria-pressed={String(filter === tab.id)}
               onClick={() => onFilterChange(tab.id)}
             >
-              {tab.label} ({counts?.[tab.id] ?? (tab.id === 'open'
+              {tabLabels[tab.id] || tab.label} ({counts?.[tab.id] ?? (tab.id === 'open'
                 ? OPEN_ORDER_STATUSES.reduce((total, status) => total + (counts?.[status] || 0), 0)
                 : 0)})
             </button>
@@ -666,21 +713,21 @@ export function OrdersView({
       <div className="card">
         {loading ? (
           <div className="empty-box">
-            <p>Loading order requests…</p>
+            <p>{t('loadingOrders')}</p>
           </div>
         ) : filtered.length > 0 ? (
           <div className="table-wrap">
             <table className="tx-table orders-table">
               <thead>
                 <tr>
-                  <th scope="col">Customer</th>
-                  <th scope="col">Order</th>
-                  <th scope="col">Products &amp; quantity</th>
-                  <th scope="col">Total</th>
-                  <th scope="col">Requested (IST)</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">{t('colCustomer')}</th>
+                  <th scope="col">{t('colOrder')}</th>
+                  <th scope="col">{t('colProductsQty')}</th>
+                  <th scope="col">{t('colTotalAmount')}</th>
+                  <th scope="col">{t('colRequestedIst')}</th>
+                  <th scope="col">{t('colStatus')}</th>
                   <th scope="col" className="col-right">
-                    Actions
+                    {t('colActions')}
                   </th>
                 </tr>
               </thead>
@@ -695,23 +742,23 @@ export function OrdersView({
                   const hasQuote = (order.quotation?.totalAmount || 0) > 0;
                   return (
                     <tr key={order.orderId}>
-                      <td data-label="Customer">
+                      <td data-label={t('colCustomer')}>
                         <div className="order-customer-summary">
                           <span className="order-cust-name">{customerDisplayName(order, linkedCustomer)}</span>
                           {username && <span className="order-cust-meta">{username}</span>}
-                          <span className="order-source-tag">{orderSourceLabel(order.source)}</span>
+                          <span className="order-source-tag">{order.source === 'web' ? t('shopEntrySource') : orderSourceLabel(order.source)}</span>
                           {linkedCustomer && onViewCustomerHisaab ? (
                             <button className="link-btn order-khata-link" type="button"
                               onClick={() => viewCustomerHisaab(linkedCustomer)}>
-                              View hisaab
+                              {t('viewHisaab')}
                             </button>
-                          ) : <span className="order-cust-meta">{khataLabel(order)}</span>}
+                          ) : <span className="order-cust-meta">{order.customerId ? t('khataUnavailable') : t('notLinkedKhata')}</span>}
                         </div>
                       </td>
-                      <td data-label="Order" className="num">
+                      <td data-label={t('colOrder')} className="num">
                         <span className="order-id-code">{order.orderId}</span>
                       </td>
-                      <td data-label="Products & Qty">
+                      <td data-label={t('colProductsQty')}>
                         <ul className="order-items-inline" role="list">
                           {quotedItems.slice(0, 3).map((item, idx) => (
                             <li key={`${item.name}-${idx}`}>
@@ -724,25 +771,25 @@ export function OrdersView({
                           {quotedItems.length > 3 && <li className="order-cust-meta">+{quotedItems.length - 3} more</li>}
                         </ul>
                       </td>
-                      <td data-label="Total" className="num">
+                      <td data-label={t('colTotalAmount')} className="num">
                         {hasQuote ? (
                           <strong>{fmtPrice(order.quotation.totalAmount)}</strong>
                         ) : (
                           <span className="order-muted">—</span>
                         )}
                       </td>
-                      <td data-label="Requested (IST)" className="num order-time-cell">
+                      <td data-label={t('colRequestedIst')} className="num order-time-cell">
                         {formatOrderTime(order.requestedAt)}
                       </td>
-                      <td data-label="Status">
+                      <td data-label={t('colStatus')}>
                         <div className="order-status-col">
                           <span className={`order-status order-status--${order.status}`}>
-                            {STATUS_LABELS[order.status] || order.status}
+                            {statusLabels[order.status] || order.status}
                           </span>
                           {order.customerConfirmationStatus &&
                             order.customerConfirmationStatus !== 'not_required' && (
                               <span className="order-cust-meta">
-                                {CONFIRMATION_LABELS[order.customerConfirmationStatus] ||
+                                {confLabels[order.customerConfirmationStatus] ||
                                   order.customerConfirmationStatus}
                               </span>
                             )}
@@ -758,7 +805,7 @@ export function OrdersView({
                                 disabled={isBusy}
                                 onClick={() => onTransitionOrder(order.orderId, 'accept')}
                               >
-                                Accept Order
+                                {t('acceptOrder')}
                               </button>
                               <button
                                 className="btn btn--secondary btn--sm order-reject-btn"
@@ -766,7 +813,7 @@ export function OrdersView({
                                 disabled={isBusy}
                                 onClick={() => onTransitionOrder(order.orderId, 'reject')}
                               >
-                                Reject Order
+                                {t('rejectOrder')}
                               </button>
                             </>
                           )}
@@ -778,7 +825,7 @@ export function OrdersView({
                                 disabled={isBusy}
                                 onClick={() => handleOpenDetails(order)}
                               >
-                                Mark as Completed
+                                {t('completeOrderBtn')}
                               </button>
                               <button
                                 className="btn btn--secondary btn--sm order-reject-btn"
@@ -786,7 +833,7 @@ export function OrdersView({
                                 disabled={isBusy}
                                 onClick={() => onTransitionOrder(order.orderId, 'cancel')}
                               >
-                                Cancel
+                                {t('cancel')}
                               </button>
                             </>
                           )}
@@ -795,7 +842,7 @@ export function OrdersView({
                             type="button"
                             onClick={() => handleOpenDetails(order)}
                           >
-                            Details
+                            {t('details')}
                           </button>
                         </div>
                       </td>
@@ -808,8 +855,9 @@ export function OrdersView({
         ) : (
           <div className="empty-box">
             <p>
-              No {STATUS_LABELS[filter]?.toLowerCase() || ''} order requests
-              {q ? ' matching your search' : ''}.
+              {q
+                ? t('noOrdersInTabSearch', { status: (statusLabels[filter] || '').toLowerCase() })
+                : t('noOrdersInTab', { status: (statusLabels[filter] || '').toLowerCase() })}
             </p>
           </div>
         )}

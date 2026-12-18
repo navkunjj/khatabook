@@ -3,9 +3,11 @@ import { ChatIcon } from './Icons';
 import { fmtINR } from '../data/initialKhata';
 import { formatIndiaDateTime } from '../utils/businessTime';
 import { telegramHandle } from '../utils/customerContact';
+import { formatLedgerText, useI18n } from '../utils/i18n.jsx';
 
 
 export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWorkspace, privateShop = false }) {
+  const { t } = useI18n();
   const [inlineType, setInlineType] = useState(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -29,10 +31,10 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
 
   if (!customer) {
     return (
-      <aside className="card hisaab-panel" id="hisaab-panel" aria-label="Customer hisaab">
-        <div className="hisaab-eyebrow">Customer Hisaab</div>
+      <aside className="card hisaab-panel" id="hisaab-panel" aria-label={t('customerHisaab')}>
+        <div className="hisaab-eyebrow">{t('customerHisaab')}</div>
         <div className="empty-box">
-          <p>No customer selected. Add a customer to record udhaar or payments.</p>
+          <p>{t('noCustomerSelected')}</p>
         </div>
       </aside>
     );
@@ -41,7 +43,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
   const username = privateShop ? telegramHandle(customer.telegramUsername) : '';
   const history = (customer.history || []).filter((tx) => !tx.receiptReclassification);
   const balLabel =
-    customer.balance > 0 ? 'Lena Hai' : customer.balance < 0 ? 'Dena Hai' : 'Settled';
+    customer.balance > 0 ? t('lenaHai') : customer.balance < 0 ? t('denaHai') : t('settled');
   const balLabelClass =
     customer.balance > 0
       ? 'hisaab-bal-label--lena'
@@ -53,7 +55,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
     e.preventDefault();
     const num = Number(amount);
     if (!(num > 0)) {
-      setError('Enter a valid ₹ amount.');
+      setError(t('invalidAmountErr'));
       amountRef.current?.focus();
       return;
     }
@@ -63,20 +65,20 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
       setAmount('');
       setNote('');
       setError('');
-    } else setError('Could not save this entry. Please try again.');
+    } else setError(t('saveEntryErr'));
   }
 
   return (
     <aside className="card hisaab-panel" id="hisaab-panel" aria-labelledby="hisaab-cust-name">
       <div className="hisaab-head">
         <div className="hisaab-identity">
-          <div className="hisaab-eyebrow">Customer Hisaab</div>
+          <div className="hisaab-eyebrow">{t('customerHisaab')}</div>
           <h2 className="hisaab-name" id="hisaab-cust-name">
             {customer.name}
           </h2>
           <div className="hisaab-phone num">
-            {customer.phone || 'No phone provided'}
-            {customer.telegramChatId ? ' · Telegram linked' : ''}
+            {customer.phone || t('noPhoneProvided')}
+            {customer.telegramChatId ? ` · ${t('telegramLinked')}` : ''}
             {username ? ` (${username})` : ''}
           </div>
         </div>
@@ -95,7 +97,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
             setInlineType('udhaar');
           }}
         >
-          + Udhaar Diya
+          {t('udhaarDiyaBtn')}
         </button>
         <button
           className="btn btn--jama"
@@ -106,7 +108,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
             setInlineType('jama');
           }}
         >
-          + Payment Mila
+          {t('paymentMilaBtn')}
         </button>
       </div>
 
@@ -115,8 +117,8 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
           <div className="inline-entry-head">
             <span className="inline-entry-title">
               {inlineType === 'udhaar'
-                ? `Give Udhaar to ${customer.name}`
-                : `Receive Payment from ${customer.name}`}
+                ? t('giveUdhaarTo', { name: customer.name })
+                : t('receivePaymentFrom', { name: customer.name })}
             </span>
             <button
               className="link-btn"
@@ -126,13 +128,13 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
                 setError('');
               }}
             >
-              Cancel
+              {t('cancel')}
             </button>
           </div>
           <div className="inline-entry-fields">
             <div className="field">
               <label className="sr-only" htmlFor="inline-amount">
-                Amount in rupees
+                {t('amountPlaceholder')}
               </label>
               <input
                 ref={amountRef}
@@ -140,7 +142,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
                 type="number"
                 min="0.01"
                 step="0.01"
-                placeholder="Amount (₹)"
+                placeholder={t('amountPlaceholder')}
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);
@@ -151,21 +153,21 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
             </div>
             <div className="field">
               <label className="sr-only" htmlFor="inline-note">
-                Note (optional)
+                {t('notePlaceholder')}
               </label>
               <input
                 id="inline-note"
                 type="text"
-                placeholder="Note (e.g. Atta, Dal, Milk)"
+                placeholder={t('notePlaceholder')}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
             </div>
           </div>
           {inlineType === 'jama' && <div className="field">
-            <label className="field-label" htmlFor="inline-payment-method">Payment method</label>
+            <label className="field-label" htmlFor="inline-payment-method">{t('paymentMethodLabel')}</label>
             <select id="inline-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-              <option value="unknown">Not recorded</option><option value="cash">Cash</option><option value="upi">UPI</option>
+              <option value="unknown">{t('notRecorded')}</option><option value="cash">{t('cash')}</option><option value="upi">{t('upi')}</option>
             </select>
           </div>}
           <div className="inline-entry-foot">
@@ -173,7 +175,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
               {error}
             </span>
             <button className="btn btn--primary btn--sm" type="submit">
-              Save Entry
+              {t('saveEntry')}
             </button>
           </div>
         </form>
@@ -186,13 +188,13 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
         onClick={() => onOpenReminder(customer)}
       >
         <ChatIcon size={16} />
-        <span>{customer.telegramChatId ? 'Preview Telegram Reminder' : 'Telegram not linked'}</span>
+        <span>{customer.telegramChatId ? t('previewTelegramReminder') : t('telegramNotLinked')}</span>
       </button>
 
       <div className="hisaab-history-head">
-        <span>Transaction History</span>
+        <span>{t('transactionHistory')}</span>
         <span className="num">
-          {history.length} entr{history.length === 1 ? 'y' : 'ies'}
+          {history.length} {history.length === 1 ? t('entrySingle') : t('entryPlural')}
         </span>
       </div>
 
@@ -201,7 +203,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
           <li className="hisaab-item" key={tx.id}>
             <div className="hisaab-item-meta">
               <div className="hisaab-item-type">
-                {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'} — {tx.note}
+                {tx.type === 'udhaar' ? t('udhaar') : t('jama')} — {formatLedgerText(tx.note)}
               </div>
               <div className="hisaab-item-date num">{formatIndiaDateTime(tx.ts, tx.date)}</div>
             </div>
@@ -219,10 +221,10 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
       {Array.isArray(customer.orderHistory) && customer.orderHistory.length > 0 && (
         <>
           <div className="hisaab-history-head">
-            <span>Telegram Order History</span>
+            <span>{t('telegramOrderHistory')}</span>
             <span className="num">
-              {customer.orderCount || customer.orderHistory.length} order
-              {(customer.orderCount || customer.orderHistory.length) === 1 ? '' : 's'}
+              {customer.orderCount || customer.orderHistory.length}{' '}
+              {(customer.orderCount || customer.orderHistory.length) === 1 ? t('orderSingle') : t('orderPlural')}
             </span>
           </div>
 
@@ -231,10 +233,10 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
               <li className="hisaab-item" key={ord.orderId}>
                 <div className="hisaab-item-meta">
                   <div className="hisaab-item-type num">
-                    {ord.orderId} · {ord.itemCount} item{ord.itemCount === 1 ? '' : 's'}
+                    {ord.orderId} · {ord.itemCount} {ord.itemCount === 1 ? t('itemSingle') : t('itemPlural')}
                   </div>
                   <div className="hisaab-item-date num">
-                    Status: {ord.status}
+                    {t('statusLabel')}: {ord.status}
                     {ord.orderedAt
                       ? ` · ${formatIndiaDateTime(ord.orderedAt)}`
                       : ''}

@@ -125,7 +125,7 @@ app.post('/api/customers', async (req, res, next) => {
     const amount = Math.max(0, Number(opening) || 0);
     const now = new Date(); const ts = txTimestamp(now);
     const history = amount ? [{ id: `t-${ts}`, date: dateLabel(now), ts, type: openingType, amount, note: 'Opening balance', isToday: isToday(now) }] : [];
-    const customer = await Customer.create({ id: `c-${ts}`, name: name.trim(), phone: phone.trim(), balance: openingType === 'udhaar' ? amount : -amount, lastTx: amount ? `${dateLabel(now)} · ${openingType === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(amount)}` : 'Added today', history });
+    const customer = await Customer.create({ id: `c-${ts}`, name: name.trim(), phone: phone.trim(), balance: openingType === 'udhaar' ? amount : -amount, lastTx: amount ? `${dateLabel(now)} · ${openingType === 'udhaar' ? 'Credit' : 'Payment'} ${fmtINR(amount)}` : 'Added today', history });
     res.status(201).json({ customer });
   } catch (error) { next(error); }
 });
@@ -143,12 +143,12 @@ app.post('/api/customers/:id/entries', async (req, res, next) => {
     const postedAmount = amountPaise / 100;
     const now = new Date(); const ts = txTimestamp(now);
     const entry = { id: `t-${randomUUID()}`, date: dateLabel(now), ts, type, amount: postedAmount,
-      note: String(note).trim() || (type === 'udhaar' ? 'Udhaar given' : 'Payment received'), isToday: isToday(now),
+      note: String(note).trim() || (type === 'udhaar' ? 'Credit given' : 'Payment received'), isToday: isToday(now),
       ...(type === 'jama' ? { paymentMethod, receiptPaise: amountPaise } : {}) };
     const customer = await Customer.findOneAndUpdate({ id: req.params.id }, {
       $inc: { balance: type === 'udhaar' ? postedAmount : -postedAmount },
       $push: { history: { $each: [entry], $position: 0 } },
-      $set: { lastTx: `${dateLabel(now)} · ${type === 'udhaar' ? 'Udhaar' : 'Jama'} ${fmtINR(postedAmount)}` },
+      $set: { lastTx: `${dateLabel(now)} · ${type === 'udhaar' ? 'Credit' : 'Payment'} ${fmtINR(postedAmount)}` },
     }, { new: true });
     if (!customer) return res.status(404).json({ message: 'Customer was not found.' });
     res.status(201).json({ customer });

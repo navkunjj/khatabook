@@ -1,11 +1,13 @@
 import { fmtINR } from '../data/initialKhata';
 import { telegramHandle } from '../utils/customerContact';
+import { formatLedgerText, useI18n } from '../utils/i18n.jsx';
 
 export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAction, privateShop = false }) {
+  const { t } = useI18n();
   const balClass =
     customer.balance > 0 ? 'cust-bal--lena' : customer.balance < 0 ? 'cust-bal--dena' : '';
   const balLabel =
-    customer.balance > 0 ? 'Lena Hai' : customer.balance < 0 ? 'Dena Hai' : 'Settled';
+    customer.balance > 0 ? t('lenaHai') : customer.balance < 0 ? t('denaHai') : t('settled');
 
   const username = privateShop ? telegramHandle(customer.telegramUsername) : '';
 
@@ -18,8 +20,8 @@ export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAct
           {customer.telegramChatId && <span className="order-source-tag">Telegram</span>}
         </div>
         <div className="cust-last">
-          Last: {customer.lastTx}
-          {customer.orderCount > 0 && ` · Orders: ${customer.orderCount}`}
+          {t('lastPrefix')} {formatLedgerText(customer.lastTx)}
+          {customer.orderCount > 0 && ` · ${t('ordersCountLabel')} ${customer.orderCount}`}
           {username && ` \u00b7 ${username}`}
         </div>
       </div>
@@ -35,7 +37,9 @@ export function CustomerRow({ customer, isActive = false, mode = 'hisaab', onAct
           disabled={mode === 'reminder' && !customer.telegramChatId}
           onClick={() => onAction(customer)}
         >
-          {mode === 'reminder' ? (customer.telegramChatId ? 'Preview Telegram Reminder' : 'Telegram not linked') : 'View Hisaab'}
+          {mode === 'reminder'
+            ? (customer.telegramChatId ? t('previewTelegramReminder') : t('telegramNotLinked'))
+            : t('viewHisaab')}
         </button>
       </div>
     </li>

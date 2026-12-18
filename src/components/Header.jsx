@@ -1,4 +1,5 @@
 import { CloseIcon, MenuIcon, SearchIcon } from './Icons';
+import { useI18n } from '../utils/i18n.jsx';
 
 export function Header({
   shop,
@@ -13,7 +14,8 @@ export function Header({
   isLoading,
   ledgerReady,
 }) {
-  const ledgerStatus = isLoading ? 'Loading ledger' : ledgerReady ? null : 'Ledger unavailable';
+  const { t } = useI18n();
+  const ledgerStatus = isLoading ? t('loadingLedger') : ledgerReady ? null : t('ledgerUnavailable');
 
   return (
     <header className="topbar">
@@ -22,7 +24,7 @@ export function Header({
           className="icon-btn mobile-menu-btn"
           type="button"
           id="mobile-menu-btn"
-          aria-label={sidebarOpen ? 'Close menu' : 'Open menu'}
+          aria-label={sidebarOpen ? t('closeMenu') : t('openMenu')}
           aria-expanded={String(sidebarOpen)}
           aria-controls="app-sidebar"
           onClick={onToggleSidebar}
@@ -39,13 +41,13 @@ export function Header({
         <div className="search-field">
           <SearchIcon />
           <label className="sr-only" htmlFor="customer-search">
-            Search customer by name or phone
+            {t('searchCustomerAria')}
           </label>
           <input
             ref={searchInputRef}
             id="customer-search"
             type="search"
-            placeholder="Search customers"
+            placeholder={t('searchCustomersPlaceholder')}
             autoComplete="off"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
@@ -54,7 +56,7 @@ export function Header({
             <button
               className="search-clear"
               type="button"
-              aria-label="Clear search"
+              aria-label={t('clearSearch')}
               onClick={() => {
                 onClearSearch();
                 searchInputRef.current?.focus();
@@ -67,10 +69,10 @@ export function Header({
 
         <div className="topbar-actions">
           <button className="btn btn--secondary" type="button" onClick={onOpenCustomerModal}>
-            + Add Customer
+            {t('addCustomerBtn')}
           </button>
           <button className="btn btn--primary" type="button" onClick={onOpenEntryModal}>
-            + Add Entry
+            {t('addEntryBtn')}
           </button>
         </div>
       </div>

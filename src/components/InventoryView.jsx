@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloseIcon } from './Icons';
+import { useI18n } from '../utils/i18n.jsx';
 
 const UNITS = [
   '1kg',
@@ -82,6 +83,7 @@ function useDialogSync(dialogRef, isOpen, onClose) {
 }
 
 function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDeleteProduct }) {
+  const { t } = useI18n();
   const dlgRef = useRef(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Grains & Flour');
@@ -184,9 +186,9 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
       <form className="modal-card" onSubmit={handleSubmit} noValidate>
         <div className="modal-head">
           <h2 id="product-modal-title">
-            {editingProduct ? `Edit ${editingProduct.name}` : 'Add Product'}
+            {editingProduct ? t('editProductModalTitle', { name: editingProduct.name }) : t('addProductModalTitle')}
           </h2>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" type="button" onClick={onClose} aria-label={t('close')}>
             <CloseIcon />
           </button>
         </div>
@@ -195,7 +197,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="prd-name">
-                Product name
+                {t('productNameLabel')}
               </label>
               <input
                 id="prd-name"
@@ -208,7 +210,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
             </div>
             <div className="field">
               <label className="field-label" htmlFor="prd-category">
-                Category
+                {t('categoryLabel')}
               </label>
               <input
                 id="prd-category"
@@ -223,7 +225,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="prd-price">
-                Selling price (₹ per unit)
+                {t('sellingPriceLabel')}
               </label>
               <input
                 id="prd-price"
@@ -238,7 +240,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
             </div>
             <div className="field">
               <label className="field-label" htmlFor="prd-unit">
-                Measurement unit
+                {t('unitLabel')}
               </label>
               <input
                 id="prd-unit"
@@ -260,7 +262,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="prd-stock">
-                Total stock ({unit})
+                {t('totalStockLabel', { unit })}
               </label>
               <input
                 id="prd-stock"
@@ -273,13 +275,13 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
               />
               {editingProduct && editingProduct.reservedStock > 0 && (
                 <span className="inv-hint num">
-                  Reserved: {editingProduct.reservedStock} {unit} (minimum allowed total)
+                  {t('reservedMinHint', { qty: editingProduct.reservedStock, unit })}
                 </span>
               )}
             </div>
             <div className="field">
               <label className="field-label" htmlFor="prd-threshold">
-                Low-stock threshold ({unit})
+                {t('lowStockThresholdLabel', { unit })}
               </label>
               <input
                 id="prd-threshold"
@@ -294,7 +296,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
 
           <div className="field">
             <label className="field-label" htmlFor="prd-desc">
-              Description (optional)
+              {t('descriptionLabel')}
             </label>
             <input
               id="prd-desc"
@@ -307,7 +309,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
 
           <div className="field">
             <label className="field-label" htmlFor="prd-aliases">
-              Search keywords / Hindi-Hinglish aliases (optional, comma-separated)
+              {t('aliasesLabel')}
             </label>
             <input
               id="prd-aliases"
@@ -324,7 +326,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
               checked={active}
               onChange={(e) => setActive(e.target.checked)}
             />
-            <span>Available for customer orders (Active)</span>
+            <span>{t('productActiveToggle')}</span>
           </label>
 
           <p className="form-error" role="alert">
@@ -333,12 +335,12 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
         </div>
 
         <div className="modal-foot">
-          {editingProduct && <button className="link-btn inv-delete-btn" type="button" disabled={saving || editingProduct.reservedStock > 0} onClick={async () => { await onDeleteProduct(editingProduct.productId); onClose(); }}>Delete product</button>}
+          {editingProduct && <button className="link-btn inv-delete-btn" type="button" disabled={saving || editingProduct.reservedStock > 0} onClick={async () => { await onDeleteProduct(editingProduct.productId); onClose(); }}>{t('delete')}</button>}
           <button className="btn btn--secondary" type="button" onClick={onClose}>
-            Cancel
+            {t('cancel')}
           </button>
           <button className="btn btn--primary" type="submit" disabled={saving}>
-            {saving ? 'Saving…' : editingProduct ? 'Save Changes' : 'Add Product'}
+            {saving ? t('saving') : editingProduct ? t('saveChanges') : t('addProductSubmit')}
           </button>
         </div>
       </form>
@@ -359,7 +361,15 @@ export function InventoryView({
   onToggleProduct,
   onDeleteProduct,
 }) {
+  const { t } = useI18n();
   const [statusFilter, setStatusFilter] = useState('all');
+  const statusLabels = {
+    all: t('filterAll'),
+    active: t('filterActive'),
+    low_stock: t('filterLowStock'),
+    out_of_stock: t('filterOutOfStock'),
+    inactive: t('filterInactive'),
+  };
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [productSearch, setProductSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -393,24 +403,24 @@ export function InventoryView({
   }
 
   return (
-    <section className="view-pane" aria-label="Inventory and products">
+    <section className="view-pane" aria-label={t('inventoryAria')}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Inventory &amp; Products</h1>
-          <p className="page-sub">See what is available to sell and which products need restocking.</p>
+          <h1 className="page-title">{t('inventoryTitle')}</h1>
+          <p className="page-sub">{t('inventorySubtitle')}</p>
         </div>
         <div className="orders-head-actions">
           <button className="btn btn--secondary btn--sm" type="button" onClick={onRefresh}>
-            Refresh
+            {t('refresh')}
           </button>
           <button className="btn btn--primary btn--sm" type="button" onClick={openCreate}>
-            + Add Product
+            {t('addProductBtn')}
           </button>
         </div>
       </div>
 
       <div className="orders-toolbar">
-        <div className="seg-group orders-seg-group" role="group" aria-label="Filter products by status">
+        <div className="seg-group orders-seg-group" role="group" aria-label={t('inventoryAria')}>
           {STATUS_FILTERS.map((f) => (
             <button
               key={f.id}
@@ -419,17 +429,17 @@ export function InventoryView({
               aria-pressed={String(statusFilter === f.id)}
               onClick={() => setStatusFilter(f.id)}
             >
-              {f.label}
+              {statusLabels[f.id] || f.label}
             </button>
           ))}
         </div>
 
         <div className="inv-toolbar-controls">
-        <label className="sr-only" htmlFor="inventory-search">Search products</label>
-        <input id="inventory-search" className="inv-search" type="search" placeholder="Search products" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
+        <label className="sr-only" htmlFor="inventory-search">{t('searchCustomersPlaceholder')}</label>
+        <input id="inventory-search" className="inv-search" type="search" placeholder={t('colProduct')} value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
         <div className="inv-category-wrap">
           <label className="sr-only" htmlFor="inv-category-filter">
-            Filter by category
+            {t('categoryLabel')}
           </label>
           <select
             id="inv-category-filter"
@@ -437,7 +447,7 @@ export function InventoryView({
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
           >
-            <option value="all">All categories</option>
+            <option value="all">{t('allCategories')}</option>
             {(categories || []).map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
@@ -448,37 +458,35 @@ export function InventoryView({
         </div>
       </div>
 
-      <p className="inv-stock-explainer">Today's sales include completed orders (IST). Select a product to edit it.</p>
-
       <div className="card">
         {loading ? (
           <div className="empty-box">
-            <p>Loading inventory…</p>
+            <p>{t('loadingInventory')}</p>
           </div>
         ) : filtered.length > 0 ? (
           <div className="table-wrap">
             <table className="tx-table inv-table">
               <thead>
                 <tr>
-                  <th scope="col">Product</th>
-                  <th scope="col">Price</th>
-                  <th scope="col">Available stock</th>
-                  <th scope="col">Sold today</th>
+                  <th scope="col">{t('colProduct')}</th>
+                  <th scope="col">{t('colPriceUnit')}</th>
+                  <th scope="col">{t('colAvailable')}</th>
+                  <th scope="col">{t('colStatus')}</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((p) => {
                   return (
                     <tr key={p.productId}>
-                      <td data-label="Product">
+                      <td data-label={t('colProduct')}>
                         <button type="button" className="link-btn inv-product-link" onClick={() => openEdit(p)}>{p.name}</button>
                       </td>
-                      <td data-label="Price" className="num"><strong>{pricePerWeight(p)}</strong></td>
-                      <td data-label="Available stock" className="num">
+                      <td data-label={t('colPriceUnit')} className="num"><strong>{pricePerWeight(p)}</strong></td>
+                      <td data-label={t('colAvailable')} className="num">
                         <div className={`inv-available ${p.isOutOfStock ? 'inv-available--out' : p.isLowStock ? 'inv-available--low' : ''}`}>{fmtStock(p.availableStock, p.unit)}</div>
-                        {!p.active && <div className="inv-stock-caption">Disabled</div>}
+                        {!p.active && <div className="inv-stock-caption">{t('invStatusUnavailable')}</div>}
                       </td>
-                      <td data-label="Sold today" className="num">{p.soldToday?.length ? p.soldToday.map((row, i) => <div key={i}>{fmtStock(row.quantity, row.unit || p.unit)}</div>) : '0'}</td>
+                      <td data-label={t('colStatus')} className="num">{p.soldToday?.length ? p.soldToday.map((row, i) => <div key={i}>{fmtStock(row.quantity, row.unit || p.unit)}</div>) : '0'}</td>
                     </tr>
                   );
                 })}
@@ -488,11 +496,10 @@ export function InventoryView({
         ) : (
           <div className="empty-box">
             <p>
-              No products found{q ? ' matching your search' : ''}. Add your first product to enable
-              live Telegram quotations.
+              {q ? t('noProductsSearch') : t('noProductsFound')} {t('addFirstProductHint')}
             </p>
             <button className="btn btn--primary btn--sm" type="button" onClick={openCreate}>
-              + Add Product
+              {t('addProductBtn')}
             </button>
           </div>
         )}

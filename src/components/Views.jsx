@@ -7,6 +7,7 @@ import { WorkspaceNotice } from './Modals';
 import { fmtINR } from '../data/initialKhata';
 import { formatIndiaDateTime } from '../utils/businessTime';
 import { telegramHandle } from '../utils/customerContact';
+import { formatLedgerText, useI18n } from '../utils/i18n.jsx';
 
 export function OverviewView({
   customers,
@@ -29,6 +30,7 @@ export function OverviewView({
   sampleWorkspace,
   privateShop = false,
 }) {
+  const { t } = useI18n();
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = customers.filter(
     (c) => !q || `${c.name} ${c.phone}`.toLowerCase().includes(q)
@@ -38,23 +40,23 @@ export function OverviewView({
   );
 
   return (
-    <section className="view-pane shop-workspace" aria-label="Shop overview">
+    <section className="view-pane shop-workspace" aria-label={t('shopOverviewAria')}>
       <DashboardSummary customers={customers} transactions={allTransactions} orders={orders}
         counts={orderCounts} onNavigate={onNavigate} inventorySummary={inventorySummary}
         ledgerReady={ledgerReady} ordersReady={ordersReady} inventoryReady={inventoryReady}
         actions={(
-          <div className="quick-bar" role="group" aria-label="Quick actions">
+          <div className="quick-bar" role="group" aria-label={t('quickActionsAria')}>
             <button className="quick-btn quick-btn--in" type="button" onClick={() => onOpenEntryWithType('jama')}>
-              <ArrowDownIcon /><span>Receive Payment</span>
+              <ArrowDownIcon /><span>{t('receivePayment')}</span>
             </button>
             <button className="quick-btn quick-btn--out" type="button" onClick={() => onOpenEntryWithType('udhaar')}>
-              <ArrowUpIcon /><span>Give Udhaar</span>
+              <ArrowUpIcon /><span>{t('giveUdhaar')}</span>
             </button>
             <button className="quick-btn" type="button" onClick={onOpenCustomerModal}>
-              <UserPlusIcon /><span>Add Customer</span>
+              <UserPlusIcon /><span>{t('addCustomer')}</span>
             </button>
             <button className="quick-btn" type="button" onClick={() => onNavigate('reminders')}>
-              <ChatIcon /><span>Telegram Reminder</span>
+              <ChatIcon /><span>{t('telegramReminder')}</span>
             </button>
           </div>
         )}
@@ -66,11 +68,11 @@ export function OverviewView({
             <div className="card-head">
               <div>
                 <h2 className="card-title" id="recent-cust-heading">
-                  Recent Customers
+                  {t('recentCustomers')}
                 </h2>
               </div>
               <button className="link-btn" type="button" onClick={() => onNavigate('customers', 'all')}>
-                View all
+                {t('viewAll')}
               </button>
             </div>
 
@@ -88,16 +90,16 @@ export function OverviewView({
               </ul>
             ) : customers.length === 0 ? (
               <div className="empty-box">
-                <p>No customers yet. Add your first customer to start tracking udhaar.</p>
+                <p>{t('noCustomersYet')}</p>
                 <button className="btn btn--primary btn--sm" type="button" onClick={onOpenCustomerModal}>
-                  + Add Customer
+                  {t('addCustomerBtn')}
                 </button>
               </div>
             ) : (
               <div className="empty-box">
-                <p>No customer matched your search.</p>
+                <p>{t('noCustomersMatchedSearch')}</p>
                 <button className="btn btn--secondary btn--sm" type="button" onClick={onClearSearch}>
-                  Show all customers
+                  {t('showAllCustomers')}
                 </button>
               </div>
             )}
@@ -107,11 +109,11 @@ export function OverviewView({
             <div className="card-head">
               <div>
                 <h2 className="card-title" id="recent-tx-heading">
-                  Recent Transactions
+                  {t('recentTransactions')}
                 </h2>
               </div>
               <button className="link-btn" type="button" onClick={() => onNavigate('transactions')}>
-                View all
+                {t('viewAll')}
               </button>
             </div>
 
@@ -127,7 +129,7 @@ export function OverviewView({
                     </div>
                     <div className="tx-right">
                       <span className={`tx-badge tx-badge--${tx.type}`}>
-                        {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'}
+                        {tx.type === 'udhaar' ? t('udhaar') : t('jama')}
                       </span>
                       <span className={`tx-amt num tx-amt--${tx.type}`}>
                         {fmtINR(tx.amount)}
@@ -138,7 +140,7 @@ export function OverviewView({
               </ul>
             ) : (
               <div className="empty-box">
-                <p>No transactions recorded yet.</p>
+                <p>{t('noTransactionsYet')}</p>
               </div>
             )}
           </section>
@@ -165,6 +167,7 @@ export function CustomersView({
   onSelectCustomerHisaab,
   privateShop = false,
 }) {
+  const { t } = useI18n();
   const q = searchQuery.trim().toLowerCase();
   const filtered = customers.filter((c) => {
     if (filter === 'lena' && c.balance <= 0) return false;
@@ -182,25 +185,25 @@ export function CustomersView({
   });
 
   if (filter === 'lena' || filter === 'dena') filtered.sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
-  const heading = filter === 'lena' ? 'Lena Hai · Outstanding Udhaar' : filter === 'dena' ? 'Dena Hai · Shop Payables' : 'Customers';
-  const subtitle = filter === 'lena' ? 'Customers who still owe the shop.' : filter === 'dena'
-    ? 'Accounts the shop owes, including customer advances.' : 'All customers and suppliers in your khata.';
+  const heading = filter === 'lena' ? t('lenaTitle') : filter === 'dena' ? t('denaTitle') : t('customersTitle');
+  const subtitle = filter === 'lena' ? t('lenaSubtitle') : filter === 'dena'
+    ? t('denaSubtitle') : t('customersSubtitle');
   const filters = [
-    { id: 'all', label: 'All' },
-    { id: 'lena', label: 'Lena Hai' },
-    { id: 'dena', label: 'Dena Hai' },
-    { id: 'settled', label: 'Settled' },
-    { id: 'telegram', label: 'Telegram' },
+    { id: 'all', label: t('filterAll') },
+    { id: 'lena', label: t('filterLena') },
+    { id: 'dena', label: t('filterDena') },
+    { id: 'settled', label: t('filterSettled') },
+    { id: 'telegram', label: t('filterTelegram') },
   ];
 
   return (
-    <section className="view-pane" aria-label="All customers">
+    <section className="view-pane" aria-label={t('allCustomersAria')}>
       <div className="page-head">
         <div>
           <h1 className="page-title">{heading}</h1>
           <p className="page-sub">{subtitle}</p>
         </div>
-        <div className="seg-group" role="group" aria-label="Filter customers">
+        <div className="seg-group" role="group" aria-label={t('allCustomersAria')}>
           {filters.map((f) => (
             <button
               key={f.id}
@@ -224,7 +227,7 @@ export function CustomersView({
           </ul>
         ) : (
           <div className="empty-box">
-            <p>No customers match this filter.</p>
+            <p>{t('noCustomersFilter')}</p>
           </div>
         )}
       </div>
@@ -239,28 +242,29 @@ export function TransactionsView({
   searchQuery,
   onViewCustomerHisaab,
 }) {
+  const { t } = useI18n();
   const q = searchQuery.trim().toLowerCase();
-  const filtered = allTransactions.filter((t) => {
-    if (t.receiptReclassification) return false;
-    if (filter !== 'all' && t.type !== filter) return false;
-    if (q && !`${t.customerName} ${t.note}`.toLowerCase().includes(q)) return false;
+  const filtered = allTransactions.filter((tItem) => {
+    if (tItem.receiptReclassification) return false;
+    if (filter !== 'all' && tItem.type !== filter) return false;
+    if (q && !`${tItem.customerName} ${tItem.note}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
   const filters = [
-    { id: 'all', label: 'All' },
-    { id: 'udhaar', label: 'Udhaar Diya' },
-    { id: 'jama', label: 'Payment Mila' },
+    { id: 'all', label: t('filterAll') },
+    { id: 'udhaar', label: t('filterUdhaarGiven') },
+    { id: 'jama', label: t('filterPaymentReceived') },
   ];
 
   return (
-    <section className="view-pane" aria-label="All transactions">
+    <section className="view-pane" aria-label={t('allTransactionsAria')}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Transactions</h1>
-          <p className="page-sub">Complete notebook of Udhaar given and Jama received</p>
+          <h1 className="page-title">{t('transactionsTitle')}</h1>
+          <p className="page-sub">{t('transactionsSubtitle')}</p>
         </div>
-        <div className="seg-group" role="group" aria-label="Filter transactions">
+        <div className="seg-group" role="group" aria-label={t('allTransactionsAria')}>
           {filters.map((f) => (
             <button
               key={f.id}
@@ -281,36 +285,36 @@ export function TransactionsView({
             <table className="tx-table">
               <thead>
                 <tr>
-                  <th scope="col">Customer</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Note</th>
-                  <th scope="col">Date &amp; Time</th>
+                  <th scope="col">{t('colCustomer')}</th>
+                  <th scope="col">{t('colType')}</th>
+                  <th scope="col">{t('colNote')}</th>
+                  <th scope="col">{t('colDateTime')}</th>
                   <th scope="col" className="col-right">
-                    Amount
+                    {t('colAmount')}
                   </th>
                   <th scope="col" className="col-right">
-                    <span className="sr-only">Hisaab</span>
+                    <span className="sr-only">{t('colLedger')}</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((tx) => (
                   <tr key={tx.id}>
-                    <td data-label="Customer">{tx.customerName}</td>
-                    <td data-label="Type">
+                    <td data-label={t('colCustomer')}>{tx.customerName}</td>
+                    <td data-label={t('colType')}>
                       <span className={`tx-badge tx-badge--${tx.type}`}>
-                        {tx.type === 'udhaar' ? 'Udhaar' : 'Jama'}
+                        {tx.type === 'udhaar' ? t('udhaar') : t('jama')}
                       </span>
                     </td>
-                    <td data-label="Note">{tx.note}</td>
-                    <td className="num" data-label="Date & Time">
+                    <td data-label={t('colNote')}>{formatLedgerText(tx.note)}</td>
+                    <td className="num" data-label={t('colDateTime')}>
                       {formatIndiaDateTime(tx.ts, tx.date)}
                     </td>
                     <td
                       className={`col-right num ${
                         tx.type === 'udhaar' ? 'tx-amt--udhaar' : 'tx-amt--jama'
                       }`}
-                      data-label="Amount"
+                      data-label={t('colAmount')}
                     >
                       {fmtINR(tx.amount)}
                     </td>
@@ -320,7 +324,7 @@ export function TransactionsView({
                         className="link-btn"
                         onClick={() => onViewCustomerHisaab(tx.customerId)}
                       >
-                        View Hisaab
+                        {t('viewHisaab')}
                       </button>
                     </td>
                   </tr>
@@ -330,7 +334,7 @@ export function TransactionsView({
           </div>
         ) : (
           <div className="empty-box">
-            <p>No transactions match this filter.</p>
+            <p>{t('noTransactionsFilter')}</p>
           </div>
         )}
       </div>
@@ -339,6 +343,7 @@ export function TransactionsView({
 }
 
 export function RemindersView({ customers, searchQuery, onOpenReminder, privateShop = false }) {
+  const { t } = useI18n();
   const q = searchQuery.trim().toLowerCase();
   const dueList = customers
     .filter((c) => c.balance > 0)
@@ -346,11 +351,11 @@ export function RemindersView({ customers, searchQuery, onOpenReminder, privateS
     .sort((a, b) => b.balance - a.balance);
 
   return (
-    <section className="view-pane" aria-label="Payment reminders">
+    <section className="view-pane" aria-label={t('paymentRemindersAria')}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Telegram Reminders</h1>
-          <p className="page-sub">Send payment reminders through your bot to linked customers.</p>
+          <h1 className="page-title">{t('remindersTitle')}</h1>
+          <p className="page-sub">{t('remindersSubtitle')}</p>
         </div>
       </div>
 
@@ -369,7 +374,7 @@ export function RemindersView({ customers, searchQuery, onOpenReminder, privateS
           </ul>
         ) : (
           <div className="empty-box">
-            <p>No pending balances right now. All accounts are settled.</p>
+            <p>{t('noPendingBalances')}</p>
           </div>
         )}
       </div>
@@ -378,6 +383,7 @@ export function RemindersView({ customers, searchQuery, onOpenReminder, privateS
 }
 
 export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
+  const { t } = useI18n();
   const [form, setForm] = useState(shop);
   const [savedMsg, setSavedMsg] = useState('');
 
@@ -397,25 +403,26 @@ export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
       reminderTone: form.reminderTone,
       reminderLength: form.reminderLength,
     });
-    setSavedMsg(saved ? 'Shop details saved to MongoDB.' : 'Could not save shop details. Please try again.');
+    setSavedMsg(saved ? t('shopSavedMsg') : t('shopSaveErr'));
   }
 
   return (
-    <section className="view-pane" aria-label="Shop settings">
+    <section className="view-pane" aria-label={t('shopSettingsAria')}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Shop Settings</h1>
-          <p className="page-sub">Update your store details and Telegram reminder message</p>
+          <h1 className="page-title">{t('settingsTitle')}</h1>
+          <p className="page-sub">{t('settingsSubtitle')}</p>
         </div>
       </div>
 
       <div className="card settings-card">
         <form className="settings-form" onSubmit={handleSubmit} noValidate>
-          {sampleWorkspace && <WorkspaceNotice>Settings are read-only here.</WorkspaceNotice>}
+          {sampleWorkspace && <WorkspaceNotice>{t('settingsReadOnlyNotice')}</WorkspaceNotice>}
+
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="set-shop-name">
-                Shop name
+                {t('shopNameLabel')}
               </label>
               <input
                 id="set-shop-name"
@@ -430,7 +437,7 @@ export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="set-owner-name">
-                Shopkeeper name
+                {t('ownerNameLabel')}
               </label>
               <input
                 id="set-owner-name"
@@ -447,35 +454,35 @@ export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
 
           <div className="field-row">
             <div className="field">
-              <label className="field-label" htmlFor="set-reminder-language">Reminder language</label>
+              <label className="field-label" htmlFor="set-reminder-language">{t('reminderLanguageLabel')}</label>
               <select id="set-reminder-language" value={form.reminderLanguage || 'hinglish'} onChange={(e) => { setForm({ ...form, reminderLanguage: e.target.value }); setSavedMsg(''); }}>
-                <option value="hinglish">Hinglish</option>
-                <option value="hindi">Hindi</option>
-                <option value="english">English</option>
+                <option value="hinglish">{t('langHinglish')}</option>
+                <option value="hindi">{t('langHindi')}</option>
+                <option value="english">{t('langEnglish')}</option>
               </select>
             </div>
             <div className="field">
-              <label className="field-label" htmlFor="set-reminder-tone">Reminder tone</label>
+              <label className="field-label" htmlFor="set-reminder-tone">{t('reminderToneLabel')}</label>
               <select id="set-reminder-tone" value={form.reminderTone || 'polite'} onChange={(e) => { setForm({ ...form, reminderTone: e.target.value }); setSavedMsg(''); }}>
-                <option value="polite">Polite</option>
-                <option value="friendly">Friendly</option>
-                <option value="formal">Formal</option>
+                <option value="polite">{t('tonePolite')}</option>
+                <option value="friendly">{t('toneFriendly')}</option>
+                <option value="formal">{t('toneFormal')}</option>
               </select>
             </div>
           </div>
 
           <div className="field">
-            <label className="field-label" htmlFor="set-reminder-length">Reminder length</label>
+            <label className="field-label" htmlFor="set-reminder-length">{t('reminderLengthLabel')}</label>
             <select id="set-reminder-length" value={form.reminderLength || 'standard'} onChange={(e) => { setForm({ ...form, reminderLength: e.target.value }); setSavedMsg(''); }}>
-              <option value="standard">Standard</option>
-              <option value="short">Short</option>
+              <option value="standard">{t('lengthStandard')}</option>
+              <option value="short">{t('lengthShort')}</option>
             </select>
           </div>
 
           <div className="field-row">
             <div className="field">
               <label className="field-label" htmlFor="set-city">
-                Market / Area
+                {t('marketAreaLabel')}
               </label>
               <input
                 id="set-city"
@@ -489,7 +496,7 @@ export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="set-upi">
-                UPI ID (for reminders)
+                {t('upiIdLabel')}
               </label>
               <input
                 id="set-upi"
@@ -508,7 +515,7 @@ export function SettingsView({ shop, onSaveShop, sampleWorkspace }) {
               {savedMsg}
             </span>
             <button className="btn btn--primary" type="submit">
-              Save Shop Details
+              {t('saveShopDetails')}
             </button>
           </div>
         </form>

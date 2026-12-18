@@ -15,6 +15,10 @@ import {
 import { InventoryView } from './components/InventoryView';
 import { OrdersView } from './components/OrdersView';
 import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
+import {
+  LanguageProvider,
+  translate,
+} from './utils/i18n.jsx';
 
 export default function App() {
   const [shop, setShop] = useState(INITIAL_SHOP);
@@ -243,7 +247,7 @@ export default function App() {
     try {
       const { shop: savedShop } = await khataApi.updateShop(nextShop);
       setShop(savedShop);
-      showSyncMessage('Shop details saved to MongoDB');
+      showSyncMessage(translate('english', 'shopSavedMsg'));
       return true;
     } catch (error) {
       showSyncMessage(error.message || 'Could not save shop details.');
@@ -372,9 +376,9 @@ export default function App() {
         try {
           const { customers: freshCustomers } = await khataApi.getDashboard();
           setCustomers(freshCustomers);
-          showSyncMessage('Order and customer khata updated.');
+          showSyncMessage('Order and customer ledger updated.');
         } catch {
-          showSyncMessage('Payment saved to khata. Reload to see the updated balance.');
+          showSyncMessage('Payment saved to ledger. Reload to see the updated balance.');
         }
       } else {
         showSyncMessage(`Order ${orderId} marked as ${updated.status}`);
@@ -410,9 +414,9 @@ export default function App() {
   }
 
   return (
-    <>
+    <LanguageProvider>
       <a className="skip-link" href="#main-content">
-        Skip to khata
+        {translate('english', 'skipToKhata')}
       </a>
 
       <div className="app-shell">
@@ -545,7 +549,11 @@ export default function App() {
             )}
 
             {activeView === 'settings' && (
-              <SettingsView shop={shop} onSaveShop={handleSaveShop} sampleWorkspace={sampleWorkspace} />
+              <SettingsView
+                shop={shop}
+                onSaveShop={handleSaveShop}
+                sampleWorkspace={sampleWorkspace}
+              />
             )}
           </main>
         </div>
@@ -576,6 +584,6 @@ export default function App() {
         onSend={(customerId, message) => khataApi.sendTelegramReminder(customerId, message)}
         onClose={() => setReminderCustomer(null)}
       />
-    </>
+    </LanguageProvider>
   );
 }
