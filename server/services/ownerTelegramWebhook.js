@@ -7,7 +7,7 @@ import { Product } from '../models/Product.js';
 import { fmtINR } from '../../src/data/initialKhata.js';
 import { formatIndiaDateTime, indiaBusinessDate } from '../../src/utils/businessTime.js';
 import { parseOwnerTelegramCommand } from './ownerTelegramCommands.js';
-import { interpretOwnerQuestion } from './ownerTelegramAI.js';
+import { createOwnerChatSession, interpretOwnerQuestion } from './ownerTelegramAI.js';
 
 const draftSchema = new mongoose.Schema({
   _id: String,
@@ -142,6 +142,7 @@ export function createOwnerTelegramWebhook({
 } = {}) {
   const router = express.Router();
   const proof = hash(config.secret);
+  const chat = createOwnerChatSession(() => now().getTime());
   const call = async (method, body) => {
     const response = await fetchImpl('https://api.telegram.org/bot' + config.token + '/' + method, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -199,8 +200,24 @@ export function createOwnerTelegramWebhook({
       }
       const message = update.message;
       if (!fromOwner(message?.from, message?.chat) || typeof message?.text !== 'string') return res.sendStatus(200);
-      let command = parseOwnerTelegramCommand(message.text);
-      if (command.kind === 'unsupported') command = await interpretQuestion(message.text);
+      const input = message.text.trim();
+      if (/^\/reset(?:@\w{1,32})?$/iu.test(input)) {
+        chat.clear();
+        await send('Recent chat clear kar di. Hisaab ya pending entries nahi badli.');
+        return res.sendStatus(200);
+      }
+      if (/^\/start(?:@\w{1,32})?$/iu.test(input)) { await send(hint); return res.sendStatus(200); }
+      let command = parseOwnerTelegramCommand(input);
+      if (/^(?:shop status|shop ka status|shop ki summary)[.!?]?$/iu.test(input)) command = { kind: 'summary' };
+      if (/^(?:customer count|total customers|kitne customers hain)[.!?]?$/iu.test(input)) command = { kind: 'customers' };
+      if (/^(?:today.s sales|today sales|aaj ki sales)[.!?]?$/iu.test(input)) command = { kind: 'sales' };
+      if (command.kind === 'unsupported') command = await interpretQuestion(input, undefined, { history: chat.recent() });
+      if (command?.kind === 'chat' && typeof command.reply === 'string' && command.reply.trim()) {
+        await send(command.reply);
+        chat.remember(input, command.reply);
+        return res.sendStatus(200);
+      }
+      if (!command) command = { kind: 'unsupported' };
       if (['summary', 'sales', 'customers'].includes(command.kind)) {
         const data = await store.summary(now());
         const sales = 'Aaj ki sales: ' + money(data.salesPaise) + ' (' + data.completed + ' completed orders).';

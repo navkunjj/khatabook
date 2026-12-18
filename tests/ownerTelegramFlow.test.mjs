@@ -6,6 +6,7 @@ import { createOwnerTelegramWebhook } from '../server/services/ownerTelegramWebh
 test('owner can read status and ledger writes require a confirmation', async () => {
   const config = { ownerId: '123456', token: 'synthetic-token', secret: 'synthetic-owner-secret-for-testing-123456' };
   const messages = [];
+  const prompts = [];
   let draft; let posted = 0;
   const store = {
     summary: async () => ({ customerCount: 2, completed: 1, salesPaise: 5000, openOrders: 0, lowStock: 0 }),
@@ -15,7 +16,10 @@ test('owner can read status and ledger writes require a confirmation', async () 
     post: async () => { posted++; return { customer: { name: 'Rohan Kumar', balance: 200 }, alreadyPosted: false }; },
   };
   const app = express();
-  app.use(createOwnerTelegramWebhook({ config, store, interpretQuestion: async () => ({ kind: 'summary' }),
+  app.use(createOwnerTelegramWebhook({ config, store, interpretQuestion: async (text, _provider, { history }) => {
+      prompts.push({ text, history });
+      return { kind: 'chat', reply: 'Keep everyday items near the front.' };
+    },
     fetchImpl: async (_url, options) => { messages.push(JSON.parse(options.body)); return Response.json({ ok: true }); } }));
   const listener = await new Promise((resolve) => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
   const url = `http://127.0.0.1:${listener.address().port}/`;
@@ -24,12 +28,22 @@ test('owner can read status and ledger writes require a confirmation', async () 
   try {
     await post(message(1, 555, 'shop status'));
     assert.equal(messages.length, 0);
+    assert.equal(prompts.length, 0);
     await post(message(2, 123456, 'shop status'));
     assert.match(messages.at(-1).text, /Total|sales/i);
     await post(message(3, 123456, 'Rohan Kumar ka 200 rs udhar add kr do'));
     assert.equal(posted, 0);
     const callback = messages.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
     await post({ update_id: 4, callback_query: { id: 'fixture', data: callback, from: { id: 123456, is_bot: false }, message: { message_id: 2, chat: { id: 123456, type: 'private' } } } });
+    assert.equal(posted, 1);
+    await post(message(5, 123456, 'How should I organize my shelves?'));
+    assert.match(messages.at(-1).text, /everyday items/);
+    assert.equal(prompts[0].history.length, 0);
+    await post(message(6, 123456, 'Explain that simply'));
+    assert.equal(prompts.at(-1).history[0].message, 'How should I organize my shelves?');
+    await post(message(7, 123456, '/reset'));
+    await post(message(8, 123456, 'Hello again'));
+    assert.equal(prompts.at(-1).history.length, 0);
     assert.equal(posted, 1);
   } finally { await new Promise((resolve) => listener.close(resolve)); }
 });
