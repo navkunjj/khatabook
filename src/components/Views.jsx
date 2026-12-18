@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowDownIcon, ArrowUpIcon, ChatIcon, UserPlusIcon } from './Icons';
 import { CustomerRow } from './CustomerRow';
-import { CustomerHisaab } from './CustomerHisaab';
 import { DashboardSummary } from './DashboardSummary';
 import { WorkspaceNotice } from './Modals';
 import { fmtINR } from '../data/initialKhata';
@@ -18,8 +17,6 @@ export function OverviewView({
   searchQuery,
   onClearSearch,
   onSelectCustomerHisaab,
-  onAddEntry,
-  onOpenReminder,
   onOpenCustomerModal,
   onOpenEntryWithType,
   onNavigate,
@@ -27,7 +24,6 @@ export function OverviewView({
   ledgerReady,
   ordersReady,
   inventoryReady,
-  sampleWorkspace,
   privateShop = false,
 }) {
   const { t } = useI18n();
@@ -62,98 +58,87 @@ export function OverviewView({
         )}
       />
 
-      <div className="khata-grid">
-        <div className="khata-left">
-          <section className="card" aria-labelledby="recent-cust-heading">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title" id="recent-cust-heading">
-                  {t('recentCustomers')}
-                </h2>
-              </div>
-              <button className="link-btn" type="button" onClick={() => onNavigate('customers', 'all')}>
-                {t('viewAll')}
+      <div className="overview-grid">
+        <section className="card" aria-labelledby="recent-cust-heading">
+          <div className="card-head">
+            <div>
+              <h2 className="card-title" id="recent-cust-heading">
+                {t('recentCustomers')}
+              </h2>
+            </div>
+            <button className="link-btn" type="button" onClick={() => onNavigate('customers', 'all')}>
+              {t('viewAll')}
+            </button>
+          </div>
+
+          {filteredCustomers.length > 0 ? (
+            <ul className="customer-list" role="list">
+              {filteredCustomers.slice(0, 5).map((cust) => (
+                <CustomerRow
+                  key={cust.id}
+                  customer={cust}
+                  privateShop={privateShop}
+                  isActive={cust.id === selectedCustomer?.id}
+                  onAction={onSelectCustomerHisaab}
+                />
+              ))}
+            </ul>
+          ) : customers.length === 0 ? (
+            <div className="empty-box">
+              <p>{t('noCustomersYet')}</p>
+              <button className="btn btn--primary btn--sm" type="button" onClick={onOpenCustomerModal}>
+                {t('addCustomerBtn')}
               </button>
             </div>
-
-            {filteredCustomers.length > 0 ? (
-              <ul className="customer-list" role="list">
-                {filteredCustomers.slice(0, 5).map((cust) => (
-                  <CustomerRow
-                    key={cust.id}
-                    customer={cust}
-                    privateShop={privateShop}
-                    isActive={cust.id === selectedCustomer?.id}
-                    onAction={onSelectCustomerHisaab}
-                  />
-                ))}
-              </ul>
-            ) : customers.length === 0 ? (
-              <div className="empty-box">
-                <p>{t('noCustomersYet')}</p>
-                <button className="btn btn--primary btn--sm" type="button" onClick={onOpenCustomerModal}>
-                  {t('addCustomerBtn')}
-                </button>
-              </div>
-            ) : (
-              <div className="empty-box">
-                <p>{t('noCustomersMatchedSearch')}</p>
-                <button className="btn btn--secondary btn--sm" type="button" onClick={onClearSearch}>
-                  {t('showAllCustomers')}
-                </button>
-              </div>
-            )}
-          </section>
-
-          <section className="card" aria-labelledby="recent-tx-heading">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title" id="recent-tx-heading">
-                  {t('recentTransactions')}
-                </h2>
-              </div>
-              <button className="link-btn" type="button" onClick={() => onNavigate('transactions')}>
-                {t('viewAll')}
+          ) : (
+            <div className="empty-box">
+              <p>{t('noCustomersMatchedSearch')}</p>
+              <button className="btn btn--secondary btn--sm" type="button" onClick={onClearSearch}>
+                {t('showAllCustomers')}
               </button>
             </div>
+          )}
+        </section>
 
-            {filteredTransactions.length > 0 ? (
-              <ul className="tx-list" role="list">
-                {filteredTransactions.slice(0, 5).map((tx) => (
-                  <li className="tx-row" key={tx.id}>
-                    <div className="tx-left">
-                      <div className="tx-cust">{tx.customerName}</div>
-                      <div className="tx-time num">
-                        {formatIndiaDateTime(tx.ts, tx.date)} · {tx.note}
-                      </div>
+        <section className="card" aria-labelledby="recent-tx-heading">
+          <div className="card-head">
+            <div>
+              <h2 className="card-title" id="recent-tx-heading">
+                {t('recentTransactions')}
+              </h2>
+            </div>
+            <button className="link-btn" type="button" onClick={() => onNavigate('transactions')}>
+              {t('viewAll')}
+            </button>
+          </div>
+
+          {filteredTransactions.length > 0 ? (
+            <ul className="tx-list" role="list">
+              {filteredTransactions.slice(0, 5).map((tx) => (
+                <li className="tx-row" key={tx.id}>
+                  <div className="tx-left">
+                    <div className="tx-cust">{tx.customerName}</div>
+                    <div className="tx-time num">
+                      {formatIndiaDateTime(tx.ts, tx.date)} · {formatLedgerText(tx.note)}
                     </div>
-                    <div className="tx-right">
-                      <span className={`tx-badge tx-badge--${tx.type}`}>
-                        {tx.type === 'udhaar' ? t('udhaar') : t('jama')}
-                      </span>
-                      <span className={`tx-amt num tx-amt--${tx.type}`}>
-                        {fmtINR(tx.amount)}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="empty-box">
-                <p>{t('noTransactionsYet')}</p>
-              </div>
-            )}
-          </section>
-
-        </div>
-
-        <CustomerHisaab
-          customer={selectedCustomer}
-          sampleWorkspace={sampleWorkspace}
-          privateShop={privateShop}
-          onAddEntry={onAddEntry}
-          onOpenReminder={onOpenReminder}
-        />
+                  </div>
+                  <div className="tx-right">
+                    <span className={`tx-badge tx-badge--${tx.type}`}>
+                      {tx.type === 'udhaar' ? t('udhaar') : t('jama')}
+                    </span>
+                    <span className={`tx-amt num tx-amt--${tx.type}`}>
+                      {fmtINR(tx.amount)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="empty-box">
+              <p>{t('noTransactionsYet')}</p>
+            </div>
+          )}
+        </section>
       </div>
     </section>
   );

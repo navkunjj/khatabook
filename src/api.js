@@ -113,3 +113,9 @@ export const productsApi = {
   remove: (productId) =>
     request(`/products/${encodeURIComponent(productId)}`, { method: 'DELETE' }),
 };
+
+export const productDemandApi = {
+  dismiss: (productName) => request('/product-demand', {
+    method: 'DELETE', body: JSON.stringify({ productName }),
+  }),
+};

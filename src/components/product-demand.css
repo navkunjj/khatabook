@@ -4,7 +4,7 @@
 .demand-period { color: #435d50; border: 1px solid #dce6e0; border-radius: 100px; background: white; padding: 7px 10px; white-space: nowrap; font-size: .78rem; }
 .demand-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .demand-row, .demand-state { background: white; border: 1px solid #dce6e0; border-radius: 12px; padding: 14px 16px; }
-.demand-row { display: grid; grid-template-columns: 1fr 1.4fr; align-items: center; gap: 16px; min-width: 0; }
+.demand-row { display: grid; grid-template-columns: 1fr 1.4fr auto; align-items: center; gap: 16px; min-width: 0; }
 .demand-product { display: flex; align-items: flex-start; flex-direction: column; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .demand-product strong { color: #172c23; font-size: .95rem; text-transform: none; }
 .demand-badge { color: #45565f; background: #eef3f5; border-radius: 5px; font-size: .72rem; font-weight: 650; padding: 3px 7px; }
@@ -15,9 +15,14 @@
 .demand-metrics dd { margin: 4px 0 0; color: #172c23; font-weight: 650; font-variant-numeric: tabular-nums; font-size: .88rem; }
 .demand-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #435d50; margin: 0; }
 .demand-retry { appearance: none; text-decoration: underline; border: 0; background: transparent; color: #136348; cursor: pointer; font: inherit; }
+.demand-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; }
+.demand-add-form { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+.demand-add-form input { width: 94px; min-height: 32px; border: 1px solid #cbd9d0; border-radius: 6px; padding: 5px 7px; font: inherit; }
+.demand-add-form input:last-of-type { width: 72px; }
 @media (max-width: 600px) {
   .demand-row { grid-template-columns: 1fr; gap: 12px; }
   .demand-product { flex-direction: row; align-items: center; flex-wrap: wrap; }
   .demand-metrics { padding-top: 10px; border-top: 1px solid #e9efeb; }
+  .demand-actions, .demand-add-form { justify-content: flex-start; }
 }
 

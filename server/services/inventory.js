@@ -175,6 +175,56 @@ function parseAliases(rawAliases) {
   return [...new Set(arr.map((a) => cleanStr(String(a), 60).toLowerCase()).filter(Boolean))].slice(0, 20);
 }
 
+async function aggregateSalesByProduct(shopKey) {
+  const day = indiaBusinessDate(new Date());
+  const start = new Date(`${day}T00:00:00+05:30`);
+  const end = new Date(start.getTime() + 86400000);
+  const qtyExpr = {
+    $ifNull: [
+      '$items.numericQuantity',
+      { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } },
+    ],
+  };
+
+  const sales = await Order.aggregate([
+    { $match: { shopKey, status: 'completed' } },
+    { $unwind: '$items' },
+    { $match: { 'items.productId': { $ne: '' } } },
+    {
+      $group: {
+        _id: { productId: '$items.productId', unit: '$items.unit' },
+        totalQuantity: { $sum: qtyExpr },
+        todayQuantity: {
+          $sum: {
+            $cond: [
+              { $and: [{ $gte: ['$completedAt', start] }, { $lt: ['$completedAt', end] }] },
+              qtyExpr,
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+
+  const soldTotalByProduct = new Map();
+  const soldTodayByProduct = new Map();
+  for (const row of sales) {
+    const id = row._id.productId;
+    const totalQty = Number((Number(row.totalQuantity) || 0).toFixed(3));
+    const todayQty = Number((Number(row.todayQuantity) || 0).toFixed(3));
+    if (totalQty > 0) {
+      if (!soldTotalByProduct.has(id)) soldTotalByProduct.set(id, []);
+      soldTotalByProduct.get(id).push({ unit: row._id.unit, quantity: totalQty });
+    }
+    if (todayQty > 0) {
+      if (!soldTodayByProduct.has(id)) soldTodayByProduct.set(id, []);
+      soldTodayByProduct.get(id).push({ unit: row._id.unit, quantity: todayQty });
+    }
+  }
+  return { soldTotalByProduct, soldTodayByProduct };
+}
+
 export async function listProducts({
   shopKey = 'primary',
   category = 'all',
@@ -187,22 +237,12 @@ export async function listProducts({
   }
 
   const docs = await Product.find(query).sort({ updatedAt: -1, name: 1 }).lean();
-  const day = indiaBusinessDate(new Date());
-  const start = new Date(`${day}T00:00:00+05:30`);
-  const end = new Date(start.getTime() + 86400000);
-  const sales = await Order.aggregate([
-    { $match: { shopKey, status: 'completed', completedAt: { $gte: start, $lt: end } } },
-    { $unwind: '$items' },
-    { $match: { 'items.productId': { $ne: '' } } },
-    { $group: { _id: { productId: '$items.productId', unit: '$items.unit' }, quantity: { $sum: { $ifNull: ['$items.numericQuantity', { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } }] } } } },
-  ]);
-  const salesByProduct = new Map();
-  for (const row of sales) {
-    const id = row._id.productId;
-    if (!salesByProduct.has(id)) salesByProduct.set(id, []);
-    salesByProduct.get(id).push({ unit: row._id.unit, quantity: row.quantity });
-  }
-  const allSerialized = docs.map((doc) => ({ ...serializeProduct(doc), soldToday: salesByProduct.get(doc.productId) || [] }));
+  const { soldTotalByProduct, soldTodayByProduct } = await aggregateSalesByProduct(shopKey);
+  const allSerialized = docs.map((doc) => ({
+    ...serializeProduct(doc),
+    soldTotal: soldTotalByProduct.get(doc.productId) || [],
+    soldToday: soldTodayByProduct.get(doc.productId) || [],
+  }));
 
   const search = cleanStr(q, 80).toLowerCase();
   const filtered = allSerialized.filter((p) => {

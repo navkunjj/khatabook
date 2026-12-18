@@ -16,6 +16,7 @@ import {
 import { InventoryView } from './components/InventoryView';
 import { OrdersView } from './components/OrdersView';
 import { CustomerModal, EntryModal, ReminderModal } from './components/Modals';
+import { CustomerLedgerModal } from './components/CustomerHisaab';
 import {
   LanguageProvider,
   translate,
@@ -77,6 +78,7 @@ export default function App() {
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [entryModalState, setEntryModalState] = useState({ open: false, type: 'udhaar' });
+  const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
   const [reminderCustomer, setReminderCustomer] = useState(null);
 
   const searchInputRef = useRef(null);
@@ -200,19 +202,11 @@ export default function App() {
     setSidebarOpen(false);
   }
 
-  function handleSelectCustomerHisaab(cust) {
-    setSelectedCustomerId(cust.id);
-    if (activeView !== 'overview') {
-      setActiveView('overview');
-    }
-    if (window.innerWidth <= 1080) {
-      setTimeout(() => {
-        document.getElementById('hisaab-panel')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      }, 40);
-    }
+  function handleSelectCustomerHisaab(custOrId) {
+    const id = typeof custOrId === 'string' ? custOrId : custOrId?.id;
+    if (!id) return;
+    setSelectedCustomerId(id);
+    setLedgerModalOpen(true);
   }
 
   function handleOpenReminder(customer) {
@@ -495,10 +489,7 @@ export default function App() {
                 filter={txFilter}
                 onFilterChange={setTxFilter}
                 searchQuery={searchQuery}
-                onViewCustomerHisaab={(custId) => {
-                  setSelectedCustomerId(custId);
-                  setActiveView('overview');
-                }}
+                onViewCustomerHisaab={handleSelectCustomerHisaab}
               />
             )}
 
@@ -535,12 +526,16 @@ export default function App() {
                 onInspectOrder={handleInspectOrder}
                 privateShop={privateShop}
                 customers={customers}
-                onViewCustomerHisaab={(customer) => { setSearchQuery(''); handleSelectCustomerHisaab(customer); }}
+                onViewCustomerHisaab={handleSelectCustomerHisaab}
                 sampleWorkspace={sampleWorkspace}
               />
             )}
 
-            {activeView === 'product-demand' && <ProductDemandView />}
+            {activeView === 'product-demand' && <ProductDemandView
+              onProductAdded={refreshProducts}
+              onDemandChanged={() => fetch('/api/product-demand').then((res) => res.ok ? res.json() : null)
+                .then((data) => { if (Array.isArray(data?.products)) setDemandCount(data.products.length); }).catch(() => {})}
+            />}
 
             {activeView === 'reminders' && (
               <RemindersView
@@ -577,6 +572,15 @@ export default function App() {
         selectedCustomerId={selectedCustomerId}
         onClose={() => setEntryModalState((prev) => ({ ...prev, open: false }))}
         onSaveEntry={handleAddEntry}
+      />
+
+      <CustomerLedgerModal
+        isOpen={ledgerModalOpen}
+        customer={selectedCustomer}
+        privateShop={privateShop}
+        onClose={() => setLedgerModalOpen(false)}
+        onAddEntry={handleAddEntry}
+        onOpenReminder={handleOpenReminder}
       />
 
       <ReminderModal

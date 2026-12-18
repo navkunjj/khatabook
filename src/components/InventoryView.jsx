@@ -374,6 +374,7 @@ export function InventoryView({
   const [productSearch, setProductSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [received, setReceived] = useState({});
 
   const q = (productSearch || searchQuery).trim().toLowerCase();
   const filtered = products.filter((p) => {
@@ -400,6 +401,13 @@ export function InventoryView({
   function openEdit(product) {
     setEditingProduct(product);
     setModalOpen(true);
+  }
+
+  function receiveStock(product) {
+    const amount = Number(received[product.productId]);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    onAdjustStock(product.productId, amount);
+    setReceived((current) => ({ ...current, [product.productId]: '' }));
   }
 
   return (
@@ -471,11 +479,29 @@ export function InventoryView({
                   <th scope="col">{t('colProduct')}</th>
                   <th scope="col">{t('colPriceUnit')}</th>
                   <th scope="col">{t('colAvailable')}</th>
+                  <th scope="col">{t('colSold')}</th>
                   <th scope="col">{t('colStatus')}</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((p) => {
+                  const totalSoldRows = p.soldTotal?.length ? p.soldTotal : (p.soldToday || []);
+                  const todaySoldRows = p.soldToday || [];
+                  const statusClass = !p.active
+                    ? 'inv-badge--inactive'
+                    : p.isOutOfStock
+                    ? 'inv-badge--out'
+                    : p.isLowStock
+                    ? 'inv-badge--low'
+                    : 'inv-badge--ok';
+                  const statusText = !p.active
+                    ? t('invStatusUnavailable')
+                    : p.isOutOfStock
+                    ? t('invStatusOut')
+                    : p.isLowStock
+                    ? t('invStatusLow')
+                    : t('invStatusOk');
+
                   return (
                     <tr key={p.productId}>
                       <td data-label={t('colProduct')}>
@@ -484,9 +510,37 @@ export function InventoryView({
                       <td data-label={t('colPriceUnit')} className="num"><strong>{pricePerWeight(p)}</strong></td>
                       <td data-label={t('colAvailable')} className="num">
                         <div className={`inv-available ${p.isOutOfStock ? 'inv-available--out' : p.isLowStock ? 'inv-available--low' : ''}`}>{fmtStock(p.availableStock, p.unit)}</div>
-                        {!p.active && <div className="inv-stock-caption">{t('invStatusUnavailable')}</div>}
+                        {p.reservedStock > 0 && (
+                          <div className="inv-stock-caption num">
+                            {t('reservedStockCaption', { qty: fmtStock(p.reservedStock, p.unit) })}
+                          </div>
+                        )}
+                        <div className="inv-receive-stock">
+                          <input aria-label={`Receive ${p.name} stock`} type="number" min="0.001" step="0.001" placeholder="Receive" value={received[p.productId] || ''} onChange={(event) => setReceived((current) => ({ ...current, [p.productId]: event.target.value }))} />
+                          <button type="button" className="link-btn" disabled={busyId === p.productId} onClick={() => receiveStock(p)}>+ Stock</button>
+                        </div>
                       </td>
-                      <td data-label={t('colStatus')} className="num">{p.soldToday?.length ? p.soldToday.map((row, i) => <div key={i}>{fmtStock(row.quantity, row.unit || p.unit)}</div>) : '0'}</td>
+                      <td data-label={t('colSold')} className="num">
+                        {totalSoldRows.length > 0 ? (
+                          <>
+                            {totalSoldRows.map((row, i) => (
+                              <div key={i}>{fmtStock(row.quantity, row.unit || p.unit)}</div>
+                            ))}
+                            <div className="inv-stock-caption num">
+                              {t('soldTodayCaption', {
+                                qty: todaySoldRows.length > 0
+                                  ? todaySoldRows.map((row) => fmtStock(row.quantity, row.unit || p.unit)).join(', ')
+                                  : '0',
+                              })}
+                            </div>
+                          </>
+                        ) : (
+                          '0'
+                        )}
+                      </td>
+                      <td data-label={t('colStatus')}>
+                        <span className={`inv-badge ${statusClass}`}>{statusText}</span>
+                      </td>
                     </tr>
                   );
                 })}

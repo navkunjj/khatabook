@@ -488,4 +488,54 @@ describe('Phase 3 — Inventory, Quotation, Reservation & Customer Integration',
     const oilAfter = await Product.findOne({ productId: oil.productId }).lean();
     assert.equal(oilAfter.reservedStock, 0);
   });
+
+  it('tracks both total sold quantity and today sold quantity per product in inventory listings', async () => {
+    const rice = (
+      await api('/products', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Basmati Rice',
+          sellingPrice: 80,
+          unit: 'kg',
+          totalStock: 30,
+        }),
+      })
+    ).body.product;
+
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+
+    await Order.create([
+      {
+        orderId: 'ORD-SOLD-OLD',
+        shopKey: 'primary',
+        customerName: 'Asha',
+        status: 'completed',
+        completedAt: yesterday,
+        items: [{ productId: rice.productId, name: rice.name, quantity: '3', numericQuantity: 3, unit: 'kg' }],
+      },
+      {
+        orderId: 'ORD-SOLD-TODAY',
+        shopKey: 'primary',
+        customerName: 'Bikram',
+        status: 'completed',
+        completedAt: now,
+        items: [{ productId: rice.productId, name: rice.name, quantity: '2.5', numericQuantity: 2.5, unit: 'kg' }],
+      },
+      {
+        orderId: 'ORD-PENDING-IGNORE',
+        shopKey: 'primary',
+        customerName: 'Chetan',
+        status: 'pending',
+        items: [{ productId: rice.productId, name: rice.name, quantity: '4', numericQuantity: 4, unit: 'kg' }],
+      },
+    ]);
+
+    const listRes = await api('/products');
+    assert.equal(listRes.status, 200);
+    const listedRice = listRes.body.products.find((p) => p.productId === rice.productId);
+    assert.ok(listedRice);
+    assert.deepEqual(listedRice.soldTotal, [{ unit: 'kg', quantity: 5.5 }]);
+    assert.deepEqual(listedRice.soldToday, [{ unit: 'kg', quantity: 2.5 }]);
+  });
 });

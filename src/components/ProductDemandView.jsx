@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { InventoryIcon } from './Icons';
 import { useI18n } from '../utils/i18n.jsx';
+import { productDemandApi, productsApi } from '../api';
 import './product-demand.css';
 
 const date = new Intl.DateTimeFormat('en-IN', {
@@ -8,11 +9,17 @@ const date = new Intl.DateTimeFormat('en-IN', {
 });
 const prettyDate = (value) => value && Number.isFinite(new Date(value).getTime()) ? date.format(new Date(value)) : '—';
 
-export default function ProductDemandView() {
+export default function ProductDemandView({ onProductAdded, onDemandChanged } = {}) {
   const { t } = useI18n();
   const reasons = { out_of_stock: t('reasonOutOfStock'), unknown_product: t('reasonNotStocked') };
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState({ products: [], status: 'loading' });
+  const [adding, setAdding] = useState(null);
+  const [price, setPrice] = useState('');
+  const [stock, setStock] = useState('');
+  const [unit, setUnit] = useState('piece');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     setData({ products: [], status: 'loading' });
@@ -36,6 +43,39 @@ export default function ProductDemandView() {
     return () => clearInterval(timer);
   }, []);
 
+  async function dismiss(item) {
+    setBusy(item.productName);
+    setError('');
+    try {
+      await productDemandApi.dismiss(item.productName);
+      setData((current) => ({ ...current, products: current.products.filter((row) => row.productName !== item.productName) }));
+      onDemandChanged?.();
+    } catch (err) {
+      setError(err.message || 'Could not remove this demand item.');
+    } finally { setBusy(''); }
+  }
+
+  async function addToInventory(item, event) {
+    event.preventDefault();
+    const sellingPrice = Number(price);
+    const totalStock = Number(stock);
+    if (!Number.isFinite(sellingPrice) || sellingPrice < 0 || !Number.isFinite(totalStock) || totalStock < 0 || !unit.trim()) {
+      setError('Enter a valid price, received stock, and unit.');
+      return;
+    }
+    setBusy(item.productName);
+    setError('');
+    try {
+      await productsApi.create({ name: item.productName, category: 'General', sellingPrice, totalStock, unit: unit.trim(), lowStockThreshold: 5, active: true });
+      await productDemandApi.dismiss(item.productName);
+      setData((current) => ({ ...current, products: current.products.filter((row) => row.productName !== item.productName) }));
+      setAdding(null); setPrice(''); setStock(''); setUnit('piece');
+      onProductAdded?.(); onDemandChanged?.();
+    } catch (err) {
+      setError(err.message || 'Could not add this item to inventory.');
+    } finally { setBusy(''); }
+  }
+
   return (
     <section className="demand-view" aria-labelledby="stock-demand-title">
       <header className="demand-header">
@@ -49,6 +89,7 @@ export default function ProductDemandView() {
           <button className="demand-retry" type="button" onClick={() => setAttempt((n) => n + 1)}>{t('tryAgain')}</button>
         </div>
       )}
+      {error && <p className="demand-state" role="alert">{error}</p>}
       {data.status === 'ready' && !data.products.length && (
         <div className="demand-state">
           <InventoryIcon /> <span>{t('noDemandYet')}</span>
@@ -70,6 +111,22 @@ export default function ProductDemandView() {
                 <div><dt>{t('requestsLabel')}</dt><dd>{item.requestCount}</dd></div>
                 <div><dt>{t('lastRequestLabel')}</dt><dd>{prettyDate(item.lastRequestedAt)}</dd></div>
               </dl>
+              <div className="demand-actions">
+                {adding === item.productName ? (
+                  <form className="demand-add-form" onSubmit={(event) => addToInventory(item, event)}>
+                    <input aria-label="Selling price" type="number" min="0" step="0.01" placeholder="Price" value={price} onChange={(event) => setPrice(event.target.value)} required />
+                    <input aria-label="Received stock" type="number" min="0" step="0.001" placeholder="Stock received" value={stock} onChange={(event) => setStock(event.target.value)} required />
+                    <input aria-label="Unit" value={unit} onChange={(event) => setUnit(event.target.value)} required />
+                    <button className="btn btn--primary btn--sm" disabled={busy === item.productName}>Save to inventory</button>
+                    <button className="link-btn" type="button" onClick={() => setAdding(null)}>Cancel</button>
+                  </form>
+                ) : (
+                  <>
+                    <button className="btn btn--primary btn--sm" type="button" onClick={() => { setAdding(item.productName); setError(''); }}>Add to inventory</button>
+                    <button className="link-btn" type="button" disabled={busy === item.productName} onClick={() => dismiss(item)}>Dismiss</button>
+                  </>
+                )}
+              </div>
             </li>
           ))}
         </ul>

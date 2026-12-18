@@ -724,7 +724,14 @@ svg {
   outline-offset: 2px;
 }
 
-/* Main Two-Column Khata Workspace */
+/* Main Overview Grid */
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+  align-items: start;
+}
+
 .khata-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -1464,6 +1471,7 @@ svg {
 
 /* Responsive Breakpoints */
 @media (max-width: 1080px) {
+  .overview-grid,
   .khata-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1960,6 +1968,62 @@ svg {
   width: min(560px, calc(100vw - 32px));
 }
 
+.modal--ledger {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.ledger-head-right {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  flex-shrink: 0;
+}
+
+.ledger-modal-body {
+  max-height: min(72vh, 660px);
+  overflow-y: auto;
+}
+
+.ledger-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.ledger-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ledger-summary-cell span {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ledger-summary-cell strong {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ledger-history-list {
+  max-height: none;
+  overflow-y: visible;
+}
+
+@media (max-width: 600px) {
+  .ledger-summary-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .order-modal-head-right {
   display: flex;
   align-items: center;
@@ -2267,6 +2331,8 @@ svg {
 .inv-available--low { color: #986007; }
 .inv-available--out { color: #af303b; }
 .inv-stock-caption { margin-top: 3px; color: var(--text-muted); font-size: .75rem; }
+.inv-receive-stock { display: flex; justify-content: flex-end; align-items: center; gap: 5px; margin-top: 7px; }
+.inv-receive-stock input { width: 76px; min-height: 27px; border: 1px solid var(--border); border-radius: 5px; padding: 3px 5px; font: inherit; font-size: .75rem; }
 .inv-stock-detail { display: flex; justify-content: space-between; gap: 16px; color: var(--text-muted); font-size: .78rem; line-height: 1.6; white-space: nowrap; }
 .inv-stock-detail strong { color: var(--text); font-weight: 600; }
 @media (max-width: 700px) {

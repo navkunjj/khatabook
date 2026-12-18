@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { Router } from 'express';
+import { Router, json } from 'express';
 import mongoose from 'mongoose';
 
 const DAY = 86400000;
@@ -129,17 +129,40 @@ export function createProductDemandService({
     ]).option({ maxTimeMS: 3500 });
   }
 
-  return { record, list };
+  // The dashboard can dismiss an aggregated demand after the owner has stocked
+  // the item.  This deliberately accepts only the already-sanitised product
+  // label: no Telegram identity or event id is exposed to the browser.
+  async function dismiss(productName) {
+    const label = cleanLabel(productName);
+    if (!label) {
+      const error = new Error('Choose a valid demand item.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const result = await events.deleteMany({ productName: label });
+    return { dismissed: Number(result?.deletedCount) || 0 };
+  }
+
+  return { record, list, dismiss };
 }
 
 /** Mount only behind a private authenticated shopkeeper middleware. */
 export function createProductDemandRouter({ service } = {}) {
-  if (typeof service?.list !== 'function') throw new Error('Product Demand service required.');
+  if (typeof service?.list !== 'function' || typeof service?.dismiss !== 'function') throw new Error('Product Demand service required.');
   const router = Router();
+  router.use(json({ limit: '2kb' }));
   router.get('/', async (_req, res, next) => {
     try {
       const products = await service.list();
       return res.set('Cache-Control', 'no-store').json({ products });
+    } catch (error) {
+      return next(error);
+    }
+  });
+  router.delete('/', async (req, res, next) => {
+    try {
+      const result = await service.dismiss(req.body?.productName);
+      return res.set('Cache-Control', 'no-store').json(result);
     } catch (error) {
       return next(error);
     }
