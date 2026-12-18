@@ -224,6 +224,25 @@ export function createCustomerShoppingMemory({
     }
   }
 
+  async function readConversationCategory(row, localCategory) {
+    if (row.mirroredCategory !== localCategory) return null;
+    try {
+      const client = getClient();
+      if (!client) return null;
+      const note = await client.space(row.space).sources.get({ externalId: EXTERNAL_ID });
+      const labels = note?.labels;
+      // MongoDB owns consent and the current category. Never trust stale remote values or free text.
+      if (note?.status === 'learned' && labels?.app === REMOTE_LABELS.app &&
+          labels?.scope === REMOTE_LABELS.scope && isCategory(labels?.category) &&
+          labels.category === localCategory) {
+        return labels.category;
+      }
+    } catch {
+      // SDK lookups are bounded and a read failure cannot interrupt a conversation or order.
+    }
+    return null;
+  }
+
   return {
     enable(identity) {
       return withLinked(identity, async (customerId) => {
@@ -316,33 +335,24 @@ export function createCustomerShoppingMemory({
         const row = await store.get(customerId);
         const category = row?.forgetPending ? null : availableCategory(row);
         if (!category) return statusResult('no_preference');
-        // The MongoDB consent and scoped preference are authoritative. Never accept arbitrary remote text.
-        return statusResult('saved', true, category);
+        const remoteCategory = await readConversationCategory(row, category);
+        return {
+          ...statusResult('saved', true, remoteCategory || category),
+          source: remoteCategory ? 'geniffy' : 'local',
+        };
       });
     },
 
     recall(identity) {
       return withLinked(identity, async (customerId, who) => {
         const row = await store.get(customerId);
+        const category = row?.forgetPending ? null : availableCategory(row);
         if (!row?.enabled || !realSpace(row.space)) return statusResult('disabled');
-        const category = availableCategory(row);
         if (!category) return statusResult('no_preference', true);
         const local = await deriveLocal(customerId, who, row);
-        let source = 'local';
-        try {
-          const client = row.mirroredCategory === category ? getClient() : null;
-          if (client) {
-            const note = await client.space(row.space).sources.get({ externalId: EXTERNAL_ID });
-            // Read only this scoped category marker, never remote free text.
-            if (note?.status === 'learned' && note.labels?.scope === REMOTE_LABELS.scope &&
-                note.labels?.app === REMOTE_LABELS.app && note.labels?.category === category) {
-              source = 'geniffy';
-            }
-          }
-        } catch {
-          // A local preference is still available if Geniffy is down.
-        }
-        return { ...statusResult('saved', true, category, local.picks(category)), source };
+        const remoteCategory = await readConversationCategory(row, category);
+        const selected = remoteCategory || category;
+        return { ...statusResult('saved', true, selected, local.picks(selected)), source: remoteCategory ? 'geniffy' : 'local' };
       });
     },
   };

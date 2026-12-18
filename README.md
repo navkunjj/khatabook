@@ -29,7 +29,7 @@ Suppose a customer starts with a zero balance and buys ₹500 of groceries on cr
 
 A linked customer can [opt in through the bot](#telegram-repeat-orders-and-optional-shopping-memory) and send `/prefer dairy`. The [shopping memory service](server/services/customerShoppingMemory.js) can remember the category in a separate customer space. The next time the customer sends `/usual`, the [bot](server/services/telegramBot.js) can use that preference to show current products without asking for the category again.
 
-If Geniffy is unavailable, the bot can use a locally saved preference. Repeating an order uses the completed order in MongoDB and checks current prices and availability independently of memory.
+For conversational recommendations, the backend reads the linked customer's category from their Geniffy space and gives Gemini only the verified category label. MongoDB still controls opt-in and confirms the category is current. If Geniffy is unavailable or the note is stale, the bot uses that customer's locally saved preference. Repeating an order uses the completed order in MongoDB and checks current prices and availability independently of memory.
 
 ## Tech Stack
 

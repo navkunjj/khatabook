@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCustomerShoppingMemory } from '../server/services/customerShoppingMemory.js';
+import { createTelegramBot } from '../server/services/telegramBot.js';
 
 const first = { chatId: '1001001', userId: '1001001' };
 const second = { chatId: '2002002', userId: '2002002' };
@@ -146,6 +147,8 @@ test('provides independent spaces for different customers and validates explicit
   const customerTwo = await f.service.conversationPreference(second);
   assert.equal(customerOne.category, 'dairy');
   assert.equal(customerTwo.category, 'grains');
+  assert.equal(customerOne.source, 'geniffy');
+  assert.equal(customerTwo.source, 'geniffy');
   assert.deepEqual(customerOne.products, []);
   await f.service.disable(first);
   assert.equal((await f.service.conversationPreference(first)).enabled, false);
@@ -183,6 +186,69 @@ test('falls back locally and reports erase pending until the isolated remote spa
   assert.equal(result.erased, true);
   assert.equal(f.remote.size, 0);
   assert.equal(f.local.size, 0);
+});
+
+test('rejects remote categories from stale or unrelated notes and falls back when unavailable', async () => {
+  const f = setup();
+  await f.service.enable(first);
+  await f.service.setPreference(first, 'dairy');
+  const space = f.sent[0].space;
+  const saved = f.remote.get(space);
+  for (const note of [
+    { ...saved, labels: { ...saved.labels, category: 'grains' } },
+    { ...saved, labels: { ...saved.labels, scope: 'owner' } },
+    { ...saved, labels: { ...saved.labels, category: 'raw-message' } },
+    { ...saved, status: 'reading' },
+    undefined,
+  ]) {
+    f.remote.set(space, note);
+    const result = await f.service.conversationPreference(first);
+    assert.equal(result.categoryLabel, 'Dairy');
+    assert.equal(result.source, 'local');
+  }
+  f.down();
+  assert.equal((await f.service.conversationPreference(first)).source, 'local');
+});
+
+test('Telegram sends only the private opted-in customer category to the Gemini-facing handler', async () => {
+  const f = setup();
+  await f.service.enable(first);
+  await f.service.enable(second);
+  await f.service.setPreference(first, 'dairy');
+  await f.service.setPreference(second, 'grains');
+  const input = [];
+  const catalog = [{ name: 'Milk', sellingPrice: 60, availableStock: 5, unit: 'litre' }];
+  const bot = createTelegramBot({
+    token: 'TEST_NO_NETWORK',
+    fetchImpl: async () => Response.json({ ok: true, result: { message_id: 1 } }),
+    shoppingMemoryEnabled: true,
+    shoppingMemory: f.service,
+    listCatalog: async () => catalog,
+    checkDuplicateUpdate: async () => false,
+    parseMessage: async () => ({ intent: 'not_an_order', language: 'en' }),
+    interpretConversation: async () => ({ route: 'shop_only', language: 'en', tone: 'warm' }),
+    generateConversation: async (args) => { input.push(args); return 'How can I help?'; },
+    logger: { error() {}, warn() {} },
+  });
+  let serial = 0;
+  const chat = (who) => bot.handleUpdate({
+    update_id: ++serial,
+    message: { message_id: serial, from: { id: who.userId }, chat: { id: who.chatId, type: 'private' }, text: 'What do you recommend?' },
+  });
+  f.sent.length = 0;
+  assert.equal((await chat(first)).status, 'conversation_sent');
+  assert.equal((await chat(second)).status, 'conversation_sent');
+  assert.deepEqual(input.map((args) => args.shoppingPreference), ['Dairy', 'Grains & Flour']);
+  assert.deepEqual(f.sent.map(({ operation, space }) => ({ operation, space })), [...f.remote.keys()].map((space) => ({ operation: 'get', space })));
+  assert.deepEqual(input[0].catalog, catalog);
+  await f.service.disable(first);
+  f.sent.length = 0;
+  assert.equal((await chat(first)).status, 'conversation_sent');
+  assert.equal(input.at(-1).shoppingPreference, null);
+  assert.deepEqual(f.sent, []);
+  f.down();
+  assert.equal((await chat(second)).status, 'conversation_sent');
+  assert.equal(input.at(-1).shoppingPreference, 'Grains & Flour');
 });
 
 test('customer can erase a local-only preference without calling Geniffy', async () => {
