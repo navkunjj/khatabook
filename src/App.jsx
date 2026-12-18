@@ -4,6 +4,7 @@ import { OPEN_ORDER_STATUSES } from './utils/dashboardTotals';
 import { khataApi, ordersApi, productsApi } from './api';
 import { Sidebar } from './components/Sidebar';
 import ProductDemandView from './components/ProductDemandView.jsx';
+import PaymentsView from './components/PaymentsView.jsx';
 import { Header } from './components/Header';
 import {
   CustomersView,
@@ -500,6 +501,8 @@ export default function App() {
                 }}
               />
             )}
+
+            {activeView === 'payments' && <PaymentsView />}
 
             {activeView === 'inventory' && (
               <InventoryView

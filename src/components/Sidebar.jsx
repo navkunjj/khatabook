@@ -29,6 +29,7 @@ export function Sidebar({
     { id: 'overview', label: t('navOverview'), icon: <HomeIcon /> },
     { id: 'customers', label: t('navCustomers'), icon: <UsersIcon />, count: customerCount },
     { id: 'transactions', label: t('navTransactions'), icon: <TransferIcon /> },
+    { id: 'payments', label: 'Payments', icon: <TransferIcon /> },
     {
       id: 'inventory',
       label: t('navInventory'),

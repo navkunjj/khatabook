@@ -24,6 +24,7 @@ import { createHostedAccess, getHostedDemoDatabase } from './server/services/hos
 import { createHostedTelegramWebhook } from './server/services/hostedTelegramWebhook.js';
 import { formatIndiaDateTime, indiaBusinessDate } from './src/utils/businessTime.js';
 import { createProductDemandService, createProductDemandRouter } from './server/services/productDemand.js';
+import { createPaymentsRouter } from './server/services/payments.js';
 import { ownerTelegramConfig, createOwnerTelegramWebhook, registerOwnerWebhook } from './server/services/ownerTelegramWebhook.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
@@ -204,6 +205,7 @@ app.delete('/api/memory/:id', async (req, res, next) => {
 });
 
 app.use('/api/orders', createOrderRouter());
+app.use('/api/payments', createPaymentsRouter());
 app.use('/api/products', createInventoryRouter());
 if (privateShop || publicDemo) {
   const privateReminderBot = createTelegramBot({ token: (process.env.TELEGRAM_WEBHOOK_ENABLED === '1' || process.env.DEMO_TELEGRAM_WEBHOOK_ENABLED === '1') ? process.env.TELEGRAM_BOT_TOKEN : '' });
