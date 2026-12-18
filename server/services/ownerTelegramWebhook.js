@@ -2,9 +2,12 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import mongoose from 'mongoose';
 import { Customer } from '../models/Customer.js';
+import { Order } from '../models/Order.js';
+import { Product } from '../models/Product.js';
 import { fmtINR } from '../../src/data/initialKhata.js';
-import { formatIndiaDateTime } from '../../src/utils/businessTime.js';
+import { formatIndiaDateTime, indiaBusinessDate } from '../../src/utils/businessTime.js';
 import { parseOwnerTelegramCommand } from './ownerTelegramCommands.js';
+import { interpretOwnerQuestion } from './ownerTelegramAI.js';
 
 const draftSchema = new mongoose.Schema({
   _id: String,
@@ -46,7 +49,19 @@ export function ownerTelegramStore({ customers = Customer, drafts = OwnerTelegra
     findCustomers(name) {
       // Literal, exact name only. Two matches are enough to detect ambiguity.
       return customers.find({ name: new RegExp('^' + escaped(name) + '$', 'iu') })
-        .select('_id name balance').limit(2).lean();
+        .select('_id name balance phone telegramUsername orderCount lastTx').limit(2).lean();
+    },
+    async summary(now) {
+      const start = new Date(indiaBusinessDate(now) + 'T00:00:00+05:30');
+      const end = new Date(start.getTime() + 86400000);
+      const [customerCount, completed, openOrders, lowStock] = await Promise.all([
+        customers.countDocuments(),
+        Order.aggregate([{ $match: { shopKey: 'primary', status: 'completed', completedAt: { $gte: start, $lt: end } } },
+          { $group: { _id: null, count: { $sum: 1 }, salesPaise: { $sum: { $ifNull: ['$settlement.totalPaise', { $multiply: [{ $ifNull: ['$quotation.totalAmount', 0] }, 100] }] } } } }]),
+        Order.countDocuments({ shopKey: 'primary', status: { $in: ['pending', 'accepted', 'awaiting_confirmation'] } }),
+        Product.countDocuments({ shopKey: 'primary', active: true, $expr: { $lte: [{ $subtract: ['$totalStock', '$reservedStock'] }, '$lowStockThreshold'] } }),
+      ]);
+      return { customerCount, completed: completed[0]?.count || 0, salesPaise: completed[0]?.salesPaise || 0, openOrders, lowStock };
     },
     async preview(id, draft) {
       return drafts.findOneAndUpdate({ _id: id }, { $setOnInsert: draft }, { upsert: true, new: true }).lean();
@@ -94,13 +109,14 @@ const balanceLine = (customer) => {
   return b > 0 ? money(b) + ' lena hai.' : b < 0 ? money(-b) + ' customer advance hai.' : 'Hisaab settled hai.';
 };
 const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
+  + 'Poochho: shop ka status, aaj ki sales, kitne customers hain\n'
   + 'Try: Rohan Kumar ka 200 rs udhar add kr do\n'
   + 'Ya: Rohan Kumar se 200 rs cash mila\n'
   + 'Balance: Rohan Kumar ka balance batao\n'
   + 'Paise ki entry Confirm dabane ke baad hi save hogi.';
 
 export function createOwnerTelegramWebhook({
-  config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch,
+  config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch, interpretQuestion = interpretOwnerQuestion,
 } = {}) {
   const router = express.Router();
   const proof = hash(config.secret);
@@ -161,7 +177,15 @@ export function createOwnerTelegramWebhook({
       }
       const message = update.message;
       if (!fromOwner(message?.from, message?.chat) || typeof message?.text !== 'string') return res.sendStatus(200);
-      const command = parseOwnerTelegramCommand(message.text);
+      let command = parseOwnerTelegramCommand(message.text);
+      if (command.kind === 'unsupported') command = await interpretQuestion(message.text);
+      if (['summary', 'sales', 'customers'].includes(command.kind)) {
+        const data = await store.summary(now());
+        const sales = 'Aaj ki sales: ' + money(data.salesPaise) + ' (' + data.completed + ' completed orders).';
+        await send(command.kind === 'sales' ? sales : command.kind === 'customers' ? 'Total customers: ' + data.customerCount :
+          sales + '\nCustomers: ' + data.customerCount + '\nOpen orders: ' + data.openOrders + '\nLow/out of stock products: ' + data.lowStock);
+        return res.sendStatus(200);
+      }
       if (command.kind === 'help' || command.kind === 'unsupported' || !trustedCustomerName(command.customerName)) {
         await send(hint); return res.sendStatus(200);
       }
@@ -174,6 +198,12 @@ export function createOwnerTelegramWebhook({
       const customer = customers[0];
       if (command.kind === 'balance') {
         await send(safeLabel(customer.name) + ': ' + balanceLine(customer));
+        return res.sendStatus(200);
+      }
+      if (command.kind === 'customer_details') {
+        await send(safeLabel(customer.name) + ': ' + balanceLine(customer) + '\nPhone: ' + safeLabel(customer.phone || 'Not provided') +
+          '\nTelegram: ' + (customer.telegramUsername ? '@' + safeLabel(customer.telegramUsername) : 'Not linked') +
+          '\nOrders: ' + (customer.orderCount || 0) + '\nLast activity: ' + safeLabel(customer.lastTx || 'Not available'));
         return res.sendStatus(200);
       }
       if (!['add_credit', 'receive_payment'].includes(command.kind) || !Number.isSafeInteger(command.amountPaise) ||

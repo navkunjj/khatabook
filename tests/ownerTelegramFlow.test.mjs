@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { createOwnerTelegramWebhook } from '../server/services/ownerTelegramWebhook.js';
+
+test('owner can read status and ledger writes require a confirmation', async () => {
+  const config = { ownerId: '123456', token: 'synthetic-token', secret: 'synthetic-owner-secret-for-testing-123456' };
+  const messages = [];
+  let draft; let posted = 0;
+  const store = {
+    summary: async () => ({ customerCount: 2, completed: 1, salesPaise: 5000, openOrders: 0, lowStock: 0 }),
+    findCustomers: async () => [{ _id: 'fixture', name: 'Rohan Kumar', balance: 0 }],
+    preview: async (id, value) => (draft = { ...value, _id: id }),
+    claim: async () => draft,
+    post: async () => { posted++; return { customer: { name: 'Rohan Kumar', balance: 200 }, alreadyPosted: false }; },
+  };
+  const app = express();
+  app.use(createOwnerTelegramWebhook({ config, store, interpretQuestion: async () => ({ kind: 'summary' }),
+    fetchImpl: async (_url, options) => { messages.push(JSON.parse(options.body)); return Response.json({ ok: true }); } }));
+  const listener = await new Promise((resolve) => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
+  const url = `http://127.0.0.1:${listener.address().port}/`;
+  const post = (body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': config.secret }, body: JSON.stringify(body) });
+  const message = (id, sender, text) => ({ update_id: id, message: { from: { id: sender, is_bot: false }, chat: { id: sender, type: 'private' }, text } });
+  try {
+    await post(message(1, 555, 'shop status'));
+    assert.equal(messages.length, 0);
+    await post(message(2, 123456, 'shop status'));
+    assert.match(messages.at(-1).text, /Total|sales/i);
+    await post(message(3, 123456, 'Rohan Kumar ka 200 rs udhar add kr do'));
+    assert.equal(posted, 0);
+    const callback = messages.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
+    await post({ update_id: 4, callback_query: { id: 'fixture', data: callback, from: { id: 123456, is_bot: false }, message: { message_id: 2, chat: { id: 123456, type: 'private' } } } });
+    assert.equal(posted, 1);
+  } finally { await new Promise((resolve) => listener.close(resolve)); }
+});
