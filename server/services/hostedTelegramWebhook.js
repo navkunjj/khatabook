@@ -4,6 +4,7 @@ import { Customer } from '../models/Customer.js';
 import { Order } from '../models/Order.js';
 import { createHostedCatalogParser } from './hostedTelegramCatalog.js';
 import { createOrderParser } from './orderParser.js';
+import { correctTelegramProductNames } from './telegramProductSpelling.js';
 import { generateShopConversation, interpretShopQuestion } from './telegramConversation.js';
 import { createLlmProvider } from './llmProvider.js';
 import { Geniffy } from 'geniffy';
@@ -11,7 +12,7 @@ import { createCustomerShoppingMemory } from './customerShoppingMemory.js';
 import { createHostedTelegramContext, createHostedTelegramReceipts } from './hostedTelegramContext.js';
 import express from 'express';
 import { createTelegramBot } from './telegramBot.js';
-import { listActiveCatalog } from './inventory.js';
+import { listActiveCatalog, lookupProductsByQuery } from './inventory.js';
 import { setOrderStatusNotifier } from '../orders.js';
 
 const SYNTHETIC_CHAT_ID = '9007199254740990'; // Outside Telegram's current 52-bit chat ID range.
@@ -127,6 +128,7 @@ export function createHostedTelegramWebhook({
   botFactory = createTelegramBot,
   registerNotifier = setOrderStatusNotifier,
   listCatalog = listActiveCatalog,
+  lookupCatalogProducts = lookupProductsByQuery,
   loadShop = async () => null,
   onProductDemand,
   updateReminderPreference = async ({ chatId, userId, optOut }) => {
@@ -212,7 +214,10 @@ export function createHostedTelegramWebhook({
     listCatalog,
     parseMessage: production
       ? async (text, options) => {
-        try { return await createOrderParser({ env }).parseMessage(text); }
+        try {
+          const parsed = await createOrderParser({ env }).parseMessage(text);
+          return await correctTelegramProductNames(parsed, { lookupProducts: lookupCatalogProducts, listCatalog, provider: createLlmProvider({ env }) });
+        }
         catch { return fallbackParser(text, options); }
       }
       : createCatalogDemoParser({ listCatalog }),
