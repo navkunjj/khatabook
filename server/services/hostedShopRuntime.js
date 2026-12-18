@@ -15,17 +15,34 @@ export function createOwnerDemandNotifier({ env = process.env, fetchImpl = globa
       !/^\d+:[A-Za-z0-9_-]{20,100}$/u.test(token)) {
     throw new Error('Private shop demand alerts require a valid owner Telegram chat and bot.');
   }
-  return async ({ productName, uniqueCustomers }) => {
+  return async ({ productName, uniqueCustomers, requester }) => {
     const name = String(productName || '').replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ').slice(0, 100).trim();
     if (!name || !Number.isSafeInteger(uniqueCustomers) || uniqueCustomers < 1) return false;
     try {
-      const response = await fetchImpl('https://api.telegram.org/bot' + token + '/sendMessage', {
+      const root = 'https://api.telegram.org/bot' + token;
+      const signal = AbortSignal.timeout(4500);
+      const call = (method, body) => fetchImpl(root + '/' + method, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(4500),
-        body: JSON.stringify({ chat_id: shopkeeperChatId,
-          text: 'Stock request: ' + name + '\nCustomers interested: ' + uniqueCustomers,
-          link_preview_options: { is_disabled: true } }),
+        signal,
+        body: JSON.stringify({ chat_id: shopkeeperChatId, ...body }),
+      });
+      const chatResponse = await call('getChat');
+      if (!chatResponse.ok) return false;
+      const { ok, result } = await chatResponse.json();
+      if (ok !== true || result?.type !== 'private' || String(result.id) !== shopkeeperChatId) return false;
+
+      const displayName = typeof requester?.name === 'string'
+        ? requester.name.normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} .’'-]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 80)
+        : '';
+      const username = typeof requester?.username === 'string' && /^[A-Za-z][A-Za-z0-9_]{2,31}$/u.test(requester.username)
+        ? '@' + requester.username : '';
+      const label = displayName && username ? displayName + ' (' + username + ')' : displayName || username;
+      const response = await call('sendMessage', {
+        text: 'Stock request: ' + name + '\nCustomers interested: ' + uniqueCustomers +
+          (uniqueCustomers >= 3 ? '\nPriority: High demand' : '') +
+          (label ? '\nRequested by: ' + label : ''),
+        link_preview_options: { is_disabled: true },
       });
       return response.ok && (await response.json()).ok === true;
     } catch { return false; }

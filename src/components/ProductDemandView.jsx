@@ -57,6 +57,7 @@ export default function ProductDemandView() {
                 <span className={'demand-badge ' + (item.reason === 'out_of_stock' ? 'demand-badge--out' : '')}>
                   {reasons[item.reason] || 'Unavailable'}
                 </span>
+                {item.uniqueCustomers >= 3 && <span className="demand-badge demand-badge--priority">High demand</span>}
               </div>
               <dl className="demand-metrics">
                 <div><dt>Customers</dt><dd>{item.uniqueCustomers}</dd></div>

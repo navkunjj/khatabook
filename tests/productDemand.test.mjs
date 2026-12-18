@@ -63,16 +63,18 @@ test('private stock endpoint aggregates distinct people and dedupes Telegram ret
     const received = [];
     const service = createProductDemandService({ secret: syntheticSecret, clock: () => now, notify: async (notice) => { received.push(notice); } });
     const item = { name: 'सरसों का तेल', productId: 'oil-001', reason: 'out_of_stock', quantity: 2, unit: 'l' };
-    const entry = (chatId, updateId) => ({ chatId, updateId, items: [item] });
+    const entry = (chatId, updateId) => ({ chatId, updateId: String(updateId), items: [item],
+      requester: { name: 'Synthetic Shopper ' + chatId, username: 'fixture_user' } });
     await Promise.all([service.record(entry(7001, 31)), service.record(entry(7001, 31))]);
     await service.record(entry(7001, 32));
     await service.record(entry(7002, 33));
     await service.record(entry(7003, 34));
     await service.record(entry(7003, 34));
-    assert.deepEqual(received.map((notice) => notice.uniqueCustomers), [1, 3]);
+    assert.deepEqual(received.map((notice) => notice.uniqueCustomers), [1, 2, 3]);
+    assert.deepEqual(received.map((notice) => notice.requester.name), [7001, 7002, 7003].map((id) => 'Synthetic Shopper ' + id));
     assert.equal(await mongoose.connection.collection('product_demand_events').countDocuments(), 4);
     const dbEventText = JSON.stringify(await mongoose.connection.collection('product_demand_events').findOne());
-    assert.ok(!dbEventText.includes('"chatId"') && !dbEventText.includes('7001'));
+    assert.ok(!dbEventText.includes('"chatId"') && !dbEventText.includes('7001') && !dbEventText.includes('Synthetic Shopper'));
 
     const app = express();
     const username = 'test-shop';

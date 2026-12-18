@@ -648,7 +648,11 @@ export function createTelegramBot({
     };
     const recordDemand = async (items) => {
       if (!chatKey || typeof onProductDemand !== 'function' || !Array.isArray(items) || !items.length) return;
-      try { await onProductDemand({ chatId, updateId, items }); } catch { /* No effect on ordering. */ }
+      const requester = msg.chat?.type === 'private' && msg.from?.is_bot === false ? {
+        name: [msg.from.first_name, msg.from.last_name].filter((part) => typeof part === 'string').join(' '),
+        username: msg.from.username,
+      } : undefined;
+      try { await onProductDemand({ chatId, updateId, items, ...(requester ? { requester } : {}) }); } catch { /* No effect on ordering. */ }
     };
 
     const reminderCommand = /^\/(stop|start)_reminders(?:@\w+)?$/i.exec(text);

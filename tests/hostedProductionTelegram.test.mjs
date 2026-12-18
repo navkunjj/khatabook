@@ -162,7 +162,7 @@ test('production webhook isolates real private senders, authenticates callbacks,
     assert.equal((await post(message(8, first, '/forget_context'))).status, 200);
     assert.equal(context.has(String(first)), false);
     assert.equal((await post(message(9, first, '2 kg butter'))).status, 200);
-    assert.deepEqual(demand, [{ chatId: String(first), updateId: '9',
+    assert.deepEqual(demand, [{ chatId: String(first), updateId: '9', requester: { name: 'Synthetic Shopper', username: 'fixture_user' },
       items: [{ name: 'Butter', quantity: '2', unit: 'kg', reason: 'unknown_product' }] }]);
     assert.equal((await post(message(10, first, '/stop_reminders'))).status, 200);
     assert.match(delivered.at(-1).text, /reminders are off/);

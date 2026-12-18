@@ -51,10 +51,11 @@ export function createProductDemandService({
   }
   const hash = (scope, value) => createHmac('sha256', secret).update(scope + '\0' + value).digest('hex');
 
-  async function record({ chatId, updateId, items } = {}) {
+  async function record({ chatId, updateId, items, requester } = {}) {
     const chat = typeof chatId === 'string' || typeof chatId === 'number' ? String(chatId) : '';
-    if (!privateChatId.test(chat) || !Number.isSafeInteger(Number(chat)) || !Number.isSafeInteger(updateId) ||
-        updateId < 0 || !Array.isArray(items)) return { recorded: 0 };
+    const update = typeof updateId === 'number' || typeof updateId === 'string' ? String(updateId) : '';
+    if (!privateChatId.test(chat) || !Number.isSafeInteger(Number(chat)) || !/^(0|[1-9]\d{0,15})$/u.test(update) ||
+        !Number.isSafeInteger(Number(update)) || !Array.isArray(items)) return { recorded: 0 };
     const now = new Date(clock());
     const customerKey = hash('customer', chat);
     const since = new Date(now.valueOf() - DAY);
@@ -71,7 +72,7 @@ export function createProductDemandService({
       if (!productName || !REASONS.has(item?.reason)) continue;
       const itemId = typeof item.productId === 'string' && catalogId.test(item.productId) ? item.productId : null;
       const productKey = hash('product', itemId ? 'id:' + itemId : 'name:' + productName.toLocaleLowerCase('en-IN'));
-      const id = hash('event', customerKey + ':' + updateId + ':' + productKey);
+      const id = hash('event', customerKey + ':' + update + ':' + productKey);
       try {
         await events.create({
           _id: id, productKey, productName, customerKey,
@@ -87,9 +88,9 @@ export function createProductDemandService({
       if (typeof notify !== 'function') continue;
       const customers = await events.distinct('customerKey', { productKey, requestedAt: { $gte: new Date(now.valueOf() - RETENTION) } });
       const uniqueCustomers = customers.length;
-      if (![1, 3, 5].includes(uniqueCustomers)) continue;
-      // A unique claim prevents duplicate notices under Telegram retries/concurrent events.
-      const noticeId = hash('notice', productKey + ':' + uniqueCustomers);
+      if (uniqueCustomers < 1) continue;
+      // Notify once per distinct requester/product per retention window, never per repeat message.
+      const noticeId = hash('notice-requester-v2', productKey + ':' + customerKey);
       try {
         await notices.create({ _id: noticeId, expiresAt: new Date(now.valueOf() + RETENTION) });
       } catch (error) {
@@ -109,9 +110,9 @@ export function createProductDemandService({
         throw error;
       }
       try {
-        await notify({ productName, uniqueCustomers, reason: item.reason });
+        await notify({ productName, uniqueCustomers, reason: item.reason, requester });
       } catch {
-        // One attempt per milestone: the demand itself remains in the dashboard.
+        // One attempt per requester: the demand itself remains in the dashboard.
         // Do not amplify an unavailable transport by retrying customer updates.
       }
     }

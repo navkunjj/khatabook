@@ -9,6 +9,7 @@
 .demand-product strong { color: #172c23; font-size: .95rem; text-transform: none; }
 .demand-badge { color: #45565f; background: #eef3f5; border-radius: 5px; font-size: .72rem; font-weight: 650; padding: 3px 7px; }
 .demand-badge--out { color: #775112; background: #fff5dd; }
+.demand-badge--priority { color: #15543d; background: #e1f3e9; }
 .demand-metrics { display: grid; grid-template-columns: .7fr .7fr 1.4fr; gap: 10px; margin: 0; }
 .demand-metrics dt { margin: 0; color: #53665a; font-size: .72rem; }
 .demand-metrics dd { margin: 4px 0 0; color: #172c23; font-weight: 650; font-variant-numeric: tabular-nums; font-size: .88rem; }
