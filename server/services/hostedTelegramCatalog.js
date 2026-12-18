@@ -3,7 +3,7 @@ import { shopLanguage } from './telegramShopReplies.js';
 
 const normalize = (input) => String(input ?? '').normalize('NFKC').toLowerCase()
   .replace(/[\u0966-\u096f\u09e6-\u09ef]/gu, (char) => String(char.codePointAt(0) % 16 - 6))
-  .trim().replace(/\s+/gu, ' ');
+  .replace(/\r\n?/gu, '\n').trim().replace(/[^\S\n]+/gu, ' ');
 const knownWords = Object.freeze({
   'Mustard Oil': ['तेल', 'সরিষার তেল', 'তেল'],
   Rice: ['चावल', 'চাল'],
@@ -83,7 +83,7 @@ export function createHostedCatalogParser({ listCatalog = listActiveCatalog } = 
     if (/^(?:show )?(?:products|catalog|products dikhao|सामान दिखाओ|পণ্যের তালিকা)$/u.test(text)) return { ...empty, intent: 'browse_catalog' };
 
     const clarify = { ...empty, intent: 'needs_clarification', clarificationQuestion: safeMessages[language] || safeMessages.en };
-    if (!text || text.length > 500) return clarify;
+    if (!text || text.length > 8192) return clarify;
     const catalog = await listCatalog();
     const matches = (term) => catalog.filter((p) => [p.name, ...(p.aliases || []), ...(knownWords[p.name] || [])]
       .some((name) => normalize(name) === term));
@@ -122,7 +122,7 @@ export function createHostedCatalogParser({ listCatalog = listActiveCatalog } = 
 
     const stripped = text.replace(/[!?.]+$/u, '').replace(buyPrefix, '').replace(buySuffix, '').trim();
     const segments = stripped.split(separators).filter(Boolean);
-    if (!segments.length || segments.length > 6 || !/\d/u.test(stripped)) return { ...empty, intent: 'not_an_order' };
+    if (!segments.length || segments.length > 50 || !/\d/u.test(stripped)) return { ...empty, intent: 'not_an_order' };
     const items = [];
     const demandItems = [];
     for (const segment of segments) {

@@ -97,7 +97,7 @@ function trustedUpdate(raw, { production, allowedChat }) {
   }
   return { chatId: target, update: { update_id: raw.update_id, message: {
     chat, from, message_id: message.message_id,
-    text: typeof message.text === 'string' ? message.text.slice(0, 500) : '',
+    text: typeof message.text === 'string' ? message.text : '',
   } } };
 }
 

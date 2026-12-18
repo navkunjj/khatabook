@@ -123,6 +123,7 @@ export const PARSED_ORDER_JSON_SCHEMA = {
 
 const ORDER_PARSER_SYSTEM_PROMPT = `You are a strict shopping-assistant parser for an Indian kirana (grocery) shop.
 Customer messages may be in English, Hindi (Devanagari), or Hinglish (Romanized Hindi).
+Messages can be pasted shopping lists with one item per line, numbered or bulleted lines, commas, or mixed separators. Extract every item in order, including quantities and units. Treat a clear shopping list as an order request even without a separate instruction. If an item is missing its quantity, ask for clarification; never silently omit list items.
 
 Your ONLY job is to extract structured intent and product entities as JSON from the customer's message.
 
@@ -391,10 +392,10 @@ export function createOrderParser({ provider, env } = {}) {
       if (!cleanMessage) {
         throw new OrderParserError('EMPTY_MESSAGE', 'Customer message text is required.', 400);
       }
-      if (cleanMessage.length > 1500) {
+      if (cleanMessage.length > 8192) {
         throw new OrderParserError(
           'MESSAGE_TOO_LONG',
-          'Customer message exceeds 1500 characters.',
+          'Customer message exceeds the supported length.',
           400
         );
       }

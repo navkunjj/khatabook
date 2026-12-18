@@ -1,0 +1,7 @@
+.hisaab-order-details { margin-top: 7px; max-width: 390px; color: #255e46; font-size: .82rem; }
+.hisaab-order-details summary { cursor: pointer; font-weight: 600; }
+.hisaab-order-breakdown { margin-top: 8px; padding: 10px; border: 1px solid #dce8df; border-radius: 8px; background: #f7fbf8; color: #283d31; }
+.hisaab-order-breakdown ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.hisaab-order-breakdown li, .hisaab-order-total { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; }
+.hisaab-order-breakdown li span { overflow-wrap: anywhere; }
+.hisaab-order-breakdown p, .hisaab-order-details > p { margin: 6px 0; }

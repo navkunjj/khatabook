@@ -4,7 +4,36 @@ import { fmtINR } from '../data/initialKhata';
 import { formatIndiaDateTime } from '../utils/businessTime';
 import { telegramHandle } from '../utils/customerContact';
 import { formatLedgerText, useI18n } from '../utils/i18n.jsx';
+import { ordersApi } from '../api';
+import './hisaab-order.css';
 
+function OrderBreakdown({ orderId, customerId }) {
+  const [state, setState] = useState({ status: 'idle', order: null });
+  async function load(event) {
+    if (!event.currentTarget.open || state.status === 'loading' || state.status === 'ready') return;
+    setState({ status: 'loading', order: null });
+    try {
+      const { order } = await ordersApi.get(orderId);
+      if (!order || order.customerId !== customerId) throw new Error('Order unavailable');
+      setState({ status: 'ready', order });
+    } catch { setState({ status: 'error', order: null }); }
+  }
+  const order = state.order;
+  const items = order?.quotation?.priceSnapshot?.length ? order.quotation.priceSnapshot : order?.items || [];
+  return <details className="hisaab-order-details" onToggle={load}>
+    <summary>Order {orderId} · View items</summary>
+    {state.status === 'loading' && <p>Loading order details…</p>}
+    {state.status === 'error' && <p>Could not load order details. Close and reopen to retry.</p>}
+    {order && <div className="hisaab-order-breakdown">
+      {items.length ? <ul>{items.map((item, index) => <li key={index}>
+        <span>{item.name} · {item.quantity} {item.unit || ''}{Number.isFinite(item.unitPrice) ? ` × ${fmtINR(item.unitPrice)}` : ''}</span>
+        <strong>{Number.isFinite(item.subtotal) ? fmtINR(item.subtotal) : 'Price not recorded'}</strong>
+      </li>)}</ul> : <p>Items are not available for this order.</p>}
+      <div className="hisaab-order-total"><span>Order total</span><strong>{fmtINR(order.settlement ? order.settlement.totalPaise / 100 : order.quotation?.totalAmount || 0)}</strong></div>
+      <div className="hisaab-order-total"><span>Customer paid</span><strong>{order.settlement ? fmtINR(order.settlement.paidPaise / 100) : 'Not recorded'}</strong></div>
+    </div>}
+  </details>;
+}
 
 export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWorkspace, privateShop = false }) {
   const { t } = useI18n();
@@ -199,13 +228,16 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
       </div>
 
       <ul className="hisaab-history" role="list">
-        {history.map((tx) => (
+        {history.map((tx) => {
+          const orderId = typeof tx.note === 'string' ? tx.note.match(/\bORD-[A-Z0-9-]+/i)?.[0] : null;
+          return (
           <li className="hisaab-item" key={tx.id}>
             <div className="hisaab-item-meta">
               <div className="hisaab-item-type">
                 {tx.type === 'udhaar' ? t('udhaar') : t('jama')} — {formatLedgerText(tx.note)}
               </div>
               <div className="hisaab-item-date num">{formatIndiaDateTime(tx.ts, tx.date)}</div>
+              {orderId && <OrderBreakdown orderId={orderId} customerId={customer.id} />}
             </div>
             <span
               className={`hisaab-item-amt num ${
@@ -215,7 +247,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
               {fmtINR(tx.amount)}
             </span>
           </li>
-        ))}
+        ); })}
       </ul>
 
       {Array.isArray(customer.orderHistory) && customer.orderHistory.length > 0 && (
@@ -241,6 +273,7 @@ export function CustomerHisaab({ customer, onAddEntry, onOpenReminder, sampleWor
                       ? ` · ${formatIndiaDateTime(ord.orderedAt)}`
                       : ''}
                   </div>
+                  <OrderBreakdown orderId={ord.orderId} customerId={customer.id} />
                 </div>
                 <span className="hisaab-item-amt num">
                   {ord.totalAmount > 0 ? fmtINR(ord.totalAmount) : '—'}
