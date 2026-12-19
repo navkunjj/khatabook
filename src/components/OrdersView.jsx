@@ -88,7 +88,7 @@ function useDialogSync(dialogRef, isOpen, onClose) {
   }, [dialogRef, onClose]);
 }
 
-function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClose, onTransition, privateShop }) {
+export function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClose, onTransition, privateShop, completionOnly = false }) {
   const { t } = useI18n();
   const dlgRef = useRef(null);
   const statusLabels = {
@@ -351,14 +351,14 @@ function OrderDetailsModal({ order, linkedCustomer, onViewHisaab, busyId, onClos
             )}
             {order.status === 'accepted' && (
               <>
-                <button
+                {!completionOnly && <button
                   className="btn btn--secondary btn--sm order-reject-btn"
                   type="button"
                   disabled={isBusy}
                   onClick={() => runAction('cancel')}
                 >
                   {t('cancelAndRestore')}
-                </button>
+                </button>}
                 <button
                   className="btn btn--primary btn--sm"
                   type="button"

@@ -89,3 +89,38 @@ test('website assistant uses owner AI context and requires confirmation before a
     assert.equal(writes, 1);
   } finally { await new Promise(resolve => listener.close(resolve)); }
 });
+
+import { parseWebsiteCompletion, createWebsiteCompletionLookup } from '../server/services/websiteAssistant.js';
+
+test('website assistant finds only one explicitly requested accepted order or offers a choice', async () => {
+  const queries = [];
+  const fixture = { orderId: 'ORD-TEST-01', customerName: 'Nitin Fixture', quotation: { totalAmount: 150 } };
+  const find = createWebsiteCompletionLookup({ orders: { find(filter) {
+    queries.push(filter);
+    return { select: () => ({ sort: () => ({ limit: () => ({ lean: async () => [fixture] }) }) }) };
+  } } });
+  assert.deepEqual(parseWebsiteCompletion('Complete order ORD-TEST-01'), { kind: 'order_id', value: 'ORD-TEST-01' });
+  assert.deepEqual(parseWebsiteCompletion('complete all orders'), { kind: 'single_only' });
+  assert.equal(parseWebsiteCompletion('Example ka order complete mat kar do'), null);
+  assert.equal(parseWebsiteCompletion('tum kr do na'), null);
+  const input = 'thik hai ek nitin wala order ko complete kr do';
+  assert.deepEqual(parseWebsiteCompletion(input), { kind: 'customer', value: 'nitin' });
+  const app = express(); app.use(express.json());
+  app.use(createWebsiteAssistantRouter({ memory: null, findCompletableOrders: find,
+    interpret: async () => assert.fail('This request should not be sent to Gemini'),
+    changeStore: { preview() { assert.fail('Order settlement is reviewed in the existing UI'); } },
+  }));
+  const server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+  try {
+    const res = await fetch('http://127.0.0.1:' + server.address().port + '/chat', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: input }),
+    });
+    assert.equal(res.status, 200);
+    const response = await res.json();
+    assert.equal(response.confirmation, undefined);
+    assert.deepEqual(response.orderChoices, [{ id: fixture.orderId, name: fixture.customerName, total: 150 }]);
+    assert.equal(queries[0].shopKey, 'primary');
+    assert.equal(queries[0].status, 'accepted');
+    assert.equal(queries[0].customerName.test(fixture.customerName), true);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});

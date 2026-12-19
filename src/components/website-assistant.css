@@ -20,3 +20,7 @@
 .assistant-footer { text-align: center; color: #a0b2a5; font-size: .62rem; padding: 8px; }
 @media (max-width: 600px) { .assistant-widget { right: 16px; bottom: 16px; }.assistant-launcher { width: 65px; height: 65px; }.assistant-panel { height: min(560px, calc(100dvh - 116px)); } }
 @media (prefers-reduced-motion: reduce) { .assistant-panel, .assistant-thinking span { animation: none !important; }.assistant-launcher { transition: none; } }
+
+.assistant-order-choices { display: grid; gap: 5px; }
+.assistant-order-choices button { text-align: left; font: inherit; font-size: .75rem; cursor: pointer; color: #176441; background: white; border: 1px solid #9fcdb1; border-radius: 8px; padding: 7px 9px; overflow-wrap: anywhere; }
+.assistant-order-choices button:disabled { opacity: .5; cursor: default; }

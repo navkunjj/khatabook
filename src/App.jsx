@@ -619,7 +619,7 @@ export default function App() {
       <NewOrderAlert order={orderAlerts[0]} remaining={orderAlerts.length}
         onDismiss={() => setOrderAlerts((previous) => previous.slice(1))}
         onView={() => { setOrderAlerts((previous) => previous.slice(1)); handleSelectView('orders', 'pending'); }} />
-      <WebsiteAssistant />
+      <WebsiteAssistant onTransitionOrder={handleTransitionOrder} busyOrderId={busyOrderId} privateShop={privateShop} />
     </LanguageProvider>
   );
 }

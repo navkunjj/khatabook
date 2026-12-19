@@ -33,6 +33,39 @@ export function parseWebsiteChange(text) {
   return null;
 }
 
+const COMPLETION_WORD = /\b(?:complete|completed|finish|fulfil(?:l)?)\b/iu;
+const ORDER_ID = /^ORD-[A-Z0-9]+(?:-[A-Z0-9]+)*$/i;
+
+export function parseWebsiteCompletion(input) {
+  if (typeof input !== 'string') return null;
+  const text = input.normalize('NFKC').trim().replace(/[.!]+$/u, '').replace(/[^\S\r\n]+/gu, ' ');
+  if (text.length > 180 || !/\borders?\b/iu.test(text) || !COMPLETION_WORD.test(text)) return null;
+  const hold = /[?!;\r\n]|\b(?:all|bulk|sab|sare|saare|sabhi|dono|both|multiple|every|orders|not|don't|nahi|nahin|mat|if|agar|example|aur|and|ya|or)\b/iu.test(text);
+  if (hold) return /\b(?:all|bulk|sab|sare|saare|sabhi|dono|both|multiple|every|orders)\b/iu.test(text) ? { kind: 'single_only' } : null;
+  const byId = /^(?:(?:please|ok|okay|thik hai|theek hai)\s+)*(?:(?:complete|finish|fulfil(?:l)?)\s+(?:the\s+)?(?:order\s+)?(ORD-[A-Z0-9-]+)|(?:order\s+)?(ORD-[A-Z0-9-]+)\s+(?:order\s+)?(?:ko\s+)?complete(?:\s+(?:k(?:a)?r\s+(?:do|dijiye)|karo))?)$/iu.exec(text);
+  const id = byId?.[1] || byId?.[2];
+  if (id && id.length <= 64 && ORDER_ID.test(id)) return { kind: 'order_id', value: id.toUpperCase() };
+  const who = /^(?:(?:please|ok|okay|thik hai|theek hai)\s+)*(?:ek\s+)?([\p{L}\p{M} .'’-]{2,85}?)\s+(?:wala|waala|wali|ka|ki|ke)\s+order\s+(?:ko\s+)?complete\s+(?:k(?:a)?r\s+(?:do|dijiye)|karo)$/iu.exec(text) ||
+    /^(?:please\s+)?(?:complete|finish|fulfil(?:l)?)\s+(?:the\s+)?order\s+for\s+([\p{L}\p{M} .'’-]{2,85})$/iu.exec(text);
+  const name = who?.[1]?.trim();
+  if (name && (name.match(/\p{L}/gu) || []).length >= 2) return { kind: 'customer', value: name };
+  if (/^(?:please\s+)?(?:complete(?:\s+(?:the|this))?\s+order|order\s+(?:ko\s+)?complete\s+(?:k(?:a)?r\s+do|karo))$/iu.test(text)) return { kind: 'ask_target' };
+  return null;
+}
+
+export function createWebsiteCompletionLookup({ orders = Order } = {}) {
+  return async function findCompletableOrders(command) {
+    const filter = { shopKey: 'primary', status: 'accepted' };
+    if (command.kind === 'order_id' && ORDER_ID.test(command.value || '')) filter.orderId = command.value;
+    else if (command.kind === 'customer' && /^[\p{L}\p{M} .'’-]{2,85}$/u.test(command.value || '')) {
+      const escaped = command.value.replace(/[.*+?^\x24\x7b\x7d()|[\]\\]/g, '\\$&');
+      filter.customerName = new RegExp('^' + escaped + '(?=\\s|$)', 'iu');
+    } else return [];
+    return orders.find(filter).select('orderId customerName requestedAt quotation.totalAmount -_id')
+      .sort({ requestedAt: -1, orderId: 1 }).limit(6).lean();
+  };
+}
+
 export function createWebsiteChangeStore({ drafts = ChangeDraft, products = Product, orders = Order, transition = transitionOrderStatus } = {}) {
   return {
     async preview(command, at) {
@@ -92,6 +125,7 @@ function websiteReadIntent(text) {
 export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), interpret = interpretOwnerQuestion,
   statsStore = createWebsiteStatsStore(),
   changeStore = createWebsiteChangeStore(),
+  findCompletableOrders = createWebsiteCompletionLookup(),
   loadShop = async () => null, lookupProducts = lookupProductsByQuery, listCatalog = listActiveCatalog,
   correctProducts = correctTelegramProductNames, now = () => new Date(),
   onChat = async () => {},
@@ -104,6 +138,25 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
       if (!text || text.length > 900) return res.status(400).json({ message: 'Please enter a message of up to 900 characters.' });
       const conversationId = typeof req.body?.conversationId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(req.body.conversationId) ? req.body.conversationId : '';
       const saveChat = (role, message) => { if (conversationId) void Promise.resolve().then(() => onChat({ channel: 'website-owner', conversationId, role, text: message })).catch(() => {}); };
+      const completion = parseWebsiteCompletion(text);
+      if (completion) {
+        // Settlement uses the existing order dialog and endpoint, never AI-provided payment data.
+        // Do not send this request or the lookup results to the model or chat archive.
+        if (completion.kind === 'single_only') return res.json({ reply: 'Main ek baar mein ek order complete karta hoon. Order ID ya customer ka naam bhejiye.' });
+        if (completion.kind === 'ask_target') return res.json({ reply: 'Kaunsa order complete karna hai? Order ID ya customer ka naam bhejiye.' });
+        const rows = await findCompletableOrders(completion);
+        if (!rows.length) return res.json({ reply: 'Is naam ya ID ka koi accepted order nahi mila. Naam ya order ID check kijiye.' });
+        if (rows.length > 5) return res.json({ reply: 'Is naam se kaafi accepted orders hain. Sahi order ID bhejiye.' });
+        const choices = rows.map(row => ({
+          id: row.orderId, name: clean(row.customerName), total: Number(row.quotation?.totalAmount || 0),
+        }));
+        return res.json({
+          reply: choices.length === 1
+            ? 'Order mil gaya. Payment details check karke Complete dabaiye.'
+            : 'Ek se zyada accepted orders mile. Sahi order select kijiye.',
+          orderChoices: choices,
+        });
+      }
       saveChat('user', text);
       const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
       const change = parseWebsiteChange(text);
