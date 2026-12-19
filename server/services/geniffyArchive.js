@@ -90,8 +90,9 @@ export function startGeniffyArchive({ db, client, spaceId, onError = () => {}, o
       const removed = await jobs.deleteOne({ _id: job._id, revision: job.revision, lockOwner: workerId });
       if (!removed.deletedCount) await jobs.updateOne({ _id: job._id, lockOwner: workerId }, { $unset: { lockOwner: '', lockUntil: '' }, $set: { nextAttemptAt: new Date(0) } });
     } catch (error) {
-      onError('Geniffy sync failed; queued data will retry.');
-      const errorCode = ['PROCESSING_FAILED', 'PROCESSING_UNCONFIRMED'].includes(error?.code) ? error.code : Number.isInteger(error?.status) ? `HTTP_${error.status}` : 'NETWORK_OR_OTHER';
+      const safeCodes = ['PROCESSING_FAILED', 'PROCESSING_UNCONFIRMED', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED'];
+      const errorCode = safeCodes.includes(error?.code) ? error.code : Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? `HTTP_${error.status}` : 'NETWORK_OR_OTHER';
+      onError(`Geniffy sync failed (${errorCode}); queued data will retry.`);
       if (job) await jobs.updateOne({ _id: job._id, lockOwner: workerId }, { $unset: { lockOwner: '', lockUntil: '' }, $set: { lastErrorCode: errorCode, nextAttemptAt: new Date(Date.now() + 30000) } }).catch(() => {});
     } finally { processing = false; }
   }
