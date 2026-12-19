@@ -357,8 +357,6 @@ export function createTelegramBot({
   shoppingMemoryEnabled = true,
   authorizeCallbackOrder,
   onProductDemand,
-  onChat = async () => {},
-  recallChat = async () => [],
   updateReminderPreference,
   memoryChallenges = createPrivateChallenges(),
   listCatalog = listActiveCatalog,
@@ -420,7 +418,6 @@ export function createTelegramBot({
     };
     try {
       await callApi('sendMessage', payload, stopController?.signal);
-      void Promise.resolve().then(() => onChat({ channel: 'telegram-customer', conversationId: String(chatId), role: 'assistant', text })).catch(() => {});
     } catch (error) {
       if (error?.name !== 'AbortError') {
         logger.warn('Telegram sendMessage failed:', redactSecret(error?.message, cleanToken));
@@ -642,7 +639,6 @@ export function createTelegramBot({
     const isPrivateSender = (msg.chat?.type === 'private' || msg.chat?.type == null) &&
       /^[1-9]\d{0,19}$/.test(chatId) && chatId === userId;
     const chatKey = isPrivateSender ? chatId : '';
-    if (chatKey && text) void Promise.resolve().then(() => onChat({ channel: 'telegram-customer', conversationId: chatKey, eventId: String(updateId), role: 'user', text })).catch(() => {});
     let context = {};
     if (chatKey) {
       try { context = await chatContext.get(chatKey) || {}; } catch { /* Context is optional. */ }
@@ -858,9 +854,8 @@ export function createTelegramBot({
         try {
           const preference = shoppingMemoryEnabled && msg.chat?.type === 'private' && isPrivateSender && shoppingMemory.conversationPreference
             ? await shoppingMemory.conversationPreference({ chatId, userId }).catch(() => null) : null;
-          const memories = await Promise.race([Promise.resolve().then(() => recallChat({ channel: 'telegram-customer', conversationId: chatId, text })).catch(() => []), new Promise(resolve => setTimeout(() => resolve([]), 1000))]);
           const reply = await generateConversation({ text, context, customerName, catalog: await listCatalog(),
-            memories, shoppingPreference: preference?.enabled ? preference.categoryLabel : null });
+            shoppingPreference: preference?.enabled ? preference.categoryLabel : null });
           await remember('help', lang);
           await sendReply(chatId, reply, messageId);
           return { status: 'conversation_sent' };

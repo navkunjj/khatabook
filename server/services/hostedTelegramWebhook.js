@@ -131,8 +131,6 @@ export function createHostedTelegramWebhook({
   lookupCatalogProducts = lookupProductsByQuery,
   loadShop = async () => null,
   onProductDemand,
-  onChat = async () => {},
-  recallChat = async () => [],
   updateReminderPreference = async ({ chatId, userId, optOut }) => {
     const result = await Customer.updateOne(
       { telegramChatId: chatId, telegramUserId: userId },
@@ -205,9 +203,6 @@ export function createHostedTelegramWebhook({
       throw new Error('Telegram callback outside private chat.');
     }
     const response = await fetchImpl(url, { ...options, body: JSON.stringify(body), signal: AbortSignal.timeout(6500) });
-    if (production && method === 'sendMessage' && response.ok && typeof body.text === 'string') {
-      void Promise.resolve().then(() => onChat({ channel: 'telegram-customer', conversationId: body.chat_id, role: 'assistant', text: body.text })).catch(() => {});
-    }
     return response;
   }
 
@@ -218,7 +213,6 @@ export function createHostedTelegramWebhook({
     token,
     fetchImpl: relay,
     listCatalog,
-    recallChat,
     parseMessage: production
       ? async (text, options) => {
         try {
@@ -278,7 +272,6 @@ export function createHostedTelegramWebhook({
       return res.json({ ok: true });
     }
     active.add(chatId);
-    if (production && update.message?.text) void Promise.resolve().then(() => onChat({ channel: 'telegram-customer', conversationId: chatId, eventId: String(update.update_id), role: 'user', text: update.message.text })).catch(() => {});
     let claimed = false;
     try {
       if (receipts) {

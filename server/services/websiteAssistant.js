@@ -128,16 +128,12 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
   findCompletableOrders = createWebsiteCompletionLookup(),
   loadShop = async () => null, lookupProducts = lookupProductsByQuery, listCatalog = listActiveCatalog,
   correctProducts = correctTelegramProductNames, now = () => new Date(),
-  onChat = async () => {},
-  recallChat = async () => [],
   memory = createOwnerTelegramMemory({ ownerId: String(process.env.OWNER_TELEGRAM_USER_ID || '') }) } = {}) {
   const router = Router();
   router.post('/chat', async (req, res, next) => {
     try {
       const text = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
       if (!text || text.length > 900) return res.status(400).json({ message: 'Please enter a message of up to 900 characters.' });
-      const conversationId = typeof req.body?.conversationId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(req.body.conversationId) ? req.body.conversationId : '';
-      const saveChat = (role, message) => { if (conversationId) void Promise.resolve().then(() => onChat({ channel: 'website-owner', conversationId, role, text: message })).catch(() => {}); };
       const completion = parseWebsiteCompletion(text);
       if (completion) {
         // Settlement uses the existing order dialog and endpoint, never AI-provided payment data.
@@ -157,7 +153,6 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
           orderChoices: choices,
         });
       }
-      saveChat('user', text);
       const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
       const change = parseWebsiteChange(text);
       if (change) {
@@ -182,11 +177,10 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
       if (/^(?:customer count|total customers|kitne customers hain)[.!?]?$/iu.test(text)) command = { kind: 'customers' };
       if (/^(?:today.s sales|today sales|aaj ki sales)[.!?]?$/iu.test(text)) command = { kind: 'sales' };
       if (command.kind === 'unsupported') {
-        const memories = conversationId ? await Promise.race([Promise.resolve().then(() => recallChat({ channel: 'website-owner', conversationId, text })).catch(() => []), new Promise(resolve => setTimeout(() => resolve([]), 1000))]) : [];
-        command = await interpret(text, undefined, { history, preferences, memories, lastRead: req.body?.lastRead });
+        command = await interpret(text, undefined, { history, preferences, lastRead: req.body?.lastRead });
       }
       const kind = command?.kind || 'unsupported';
-      const result = (reply, extra = {}) => { saveChat('assistant', reply); return res.json({ reply, ...extra }); };
+      const result = (reply, extra = {}) => res.json({ reply, ...extra });
       if (kind === 'chat') return result(command.reply);
       if (kind === 'chat_unavailable') return res.status(503).json({ message: 'Gemini se abhi reply nahi mil raha. Dobara try karein.' });
       if (kind === 'help') return result(help);
@@ -249,10 +243,7 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
         const reply = await changeStore.finish(id, action, now());
         return reply ? res.json({ reply, changed: action === 'confirm' }) : res.status(409).json({ message: 'Preview expire ya complete ho gaya. Nayi instruction bhejiye.' });
       }
-      const conversationId = typeof req.body?.conversationId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(req.body.conversationId) ? req.body.conversationId : '';
-      const saveChat = (role, text) => { if (conversationId) void Promise.resolve().then(() => onChat({ channel: 'website-owner', conversationId, role, text })).catch(() => {}); };
-      saveChat('user', action === 'confirm' ? 'Confirm entry' : 'Cancel entry');
-      const result = (reply) => { saveChat('assistant', reply); return res.json({ reply }); };
+      const result = (reply) => res.json({ reply });
       if (action === 'cancel') return result((await store.cancel(id, now())) ? 'Cancelled. Koi entry save nahi hui.' : 'Preview active nahi hai.');
       const draft = await store.claim(id, now());
       if (!draft) return res.status(409).json({ message: 'Preview expire ya cancel ho gaya. Nayi instruction bhejiye.' });

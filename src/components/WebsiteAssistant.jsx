@@ -19,13 +19,6 @@ export default function WebsiteAssistant({ onTransitionOrder, busyOrderId, priva
   const [busy, setBusy] = useState(false);
   const [lastRead, setLastRead] = useState('');
   const [reviewOrder, setReviewOrder] = useState(null);
-  const conversationId = useRef(null);
-  if (!conversationId.current) {
-    try {
-      conversationId.current = localStorage.getItem('khatabook-assistant-conversation') || globalThis.crypto.randomUUID();
-      localStorage.setItem('khatabook-assistant-conversation', conversationId.current);
-    } catch { conversationId.current = globalThis.crypto?.randomUUID?.() || `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
-  }
   const bottom = useRef(null);
   const field = useRef(null);
   useEffect(() => { if (open) { bottom.current?.scrollIntoView({ block: 'nearest' }); field.current?.focus(); } }, [open]);
@@ -69,7 +62,7 @@ export default function WebsiteAssistant({ onTransitionOrder, busyOrderId, priva
     }
     setMessages(previous => [...previous, { role: 'user', text: message }]); setInput(''); setBusy(true);
     try {
-      const data = await request('chat', { message, history: history.slice(-10), lastRead, conversationId: conversationId.current });
+      const data = await request('chat', { message, history: history.slice(-10), lastRead });
       if (data.lastRead) setLastRead(data.lastRead);
       const orderChoices = Array.isArray(data.orderChoices) ? data.orderChoices : undefined;
       setMessages(previous => [...previous, { role: 'assistant', text: data.reply, confirmation: data.confirmation, changeConfirmation: data.changeConfirmation, orderChoices }]);
@@ -82,7 +75,7 @@ export default function WebsiteAssistant({ onTransitionOrder, busyOrderId, priva
     if (busy) return;
     setBusy(true);
     try {
-      const data = await request('confirm', { id, action, changeConfirmation, conversationId: conversationId.current });
+      const data = await request('confirm', { id, action, changeConfirmation });
       if (action === 'confirm') window.dispatchEvent(new Event('khatabook-assistant-update'));
       setMessages(previous => [...previous.map(item => item.confirmation === id ? { ...item, confirmation: null } : item), { role: 'assistant', text: data.reply }]);
     } catch (error) { setMessages(previous => [...previous, { role: 'assistant', text: error.message }]); }

@@ -27,7 +27,6 @@ import { createProductDemandService, createProductDemandRouter } from './server/
 import { createPaymentsRouter } from './server/services/payments.js';
 import { ownerTelegramConfig, createOwnerTelegramWebhook, registerOwnerWebhook } from './server/services/ownerTelegramWebhook.js';
 import { createWebsiteAssistantRouter } from './server/services/websiteAssistant.js';
-import { recordConversationMessage, recallConversationMemory, startConfiguredGeniffyArchive } from './server/services/geniffyArchive.js';
 
 const hostedDemo = process.env.NODE_ENV === 'production';
 const publicDemo = hostedDemo;
@@ -48,7 +47,7 @@ const indexPath = resolve(distPath, 'index.html');
 if (hostedDemo && !existsSync(indexPath)) {
   throw new Error('Production build missing: run npm run build before npm start.');
 }
-const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : { onChat: recordConversationMessage, recallChat: recallConversationMemory });
+const telegramBot = createTelegramBot(hostedDemo ? { token: '' } : {});
 const demandSecret = process.env.PRODUCT_DEMAND_HMAC_SECRET || process.env.TELEGRAM_BOT_TOKEN || '';
 const productDemand = demandSecret.length >= 32 ? createProductDemandService({ secret: demandSecret }) : null;
 const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
@@ -59,8 +58,6 @@ const hostedTelegram = publicDemo || privateShop ? createHostedTelegramWebhook({
     TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET || process.env.DEMO_TELEGRAM_WEBHOOK_SECRET,
   } : process.env,
   onProductDemand: productDemand?.record,
-  onChat: recordConversationMessage,
-  recallChat: recallConversationMemory,
   loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean(),
 }) : null;
 let ownerTelegram = null;
@@ -81,8 +78,6 @@ app.get('/api/health', (_req, res) => res.set('Cache-Control', 'no-store').json(
 if (hostedTelegram) app.use('/api/telegram/webhook', hostedTelegram.router);
 if (ownerTelegram) app.use('/api/telegram/owner/webhook', createOwnerTelegramWebhook({
   config: ownerTelegram,
-  onChat: recordConversationMessage,
-  recallChat: recallConversationMemory,
   loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean(),
 }));
 if (hostedDemo) app.use(hostedAccess.middleware);
@@ -211,7 +206,7 @@ app.delete('/api/memory/:id', async (req, res, next) => {
 });
 
 app.use('/api/orders', createOrderRouter());
-app.use('/api/assistant', createWebsiteAssistantRouter({ onChat: recordConversationMessage, recallChat: recallConversationMemory, loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean() }));
+app.use('/api/assistant', createWebsiteAssistantRouter({ loadShop: () => Shop.findOne({ key: 'primary' }).select('shopName -_id').lean() }));
 app.use('/api/payments', createPaymentsRouter());
 app.use('/api/products', createInventoryRouter());
 if (privateShop || publicDemo) {
@@ -259,7 +254,6 @@ app.use((error, _req, res, _next) => {
 });
 
 let httpServer = null;
-let geniffyArchive = null;
 let shuttingDown = false;
 
 async function shutdown(signal) {
@@ -267,7 +261,6 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`Shutting down (${signal})...`);
   await telegramBot.stop();
-  await geniffyArchive?.stop();
   if (httpServer) {
     await new Promise((resolve) => httpServer.close(resolve));
   }
@@ -282,7 +275,6 @@ mongoose
   .connect(mongoUri, hostedDatabase ? { dbName: hostedDatabase.name, serverSelectionTimeoutMS: 12_000, maxPoolSize: 6 } : {})
   .then(async () => {
     await ensureSeedData();
-    geniffyArchive = startConfiguredGeniffyArchive();
     hostedTelegram?.attachStatusNotifier();
     const ready = () => {
       console.log(`Khatabook ${privateShop ? 'private shop' : publicDemo ? 'public sample' : hostedDemo ? 'private sample' : 'API'} running on ${port}`);

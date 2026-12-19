@@ -153,8 +153,6 @@ const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
 export function createOwnerTelegramWebhook({
   config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch, interpretQuestion = interpretOwnerQuestion,
   memory = createOwnerTelegramMemory({ ownerId: config?.ownerId }), loadShop = async () => null,
-  onChat = async () => {},
-  recallChat = async () => [],
   lookupProducts = lookupProductsByQuery, listCatalog = listActiveCatalog, correctProducts = correctTelegramProductNames,
 } = {}) {
   const router = express.Router();
@@ -192,7 +190,7 @@ export function createOwnerTelegramWebhook({
   const send = async (text, replyMarkup) => { await call('sendMessage', {
     chat_id: config.ownerId, text, link_preview_options: { is_disabled: true },
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-  }); void Promise.resolve().then(() => onChat({ channel: 'telegram-owner', conversationId: config.ownerId, role: 'assistant', text })).catch(() => {}); };
+  }); };
   const fromOwner = (from, chat) => from?.is_bot === false && chat?.type === 'private' &&
     String(from.id) === config.ownerId && String(chat.id) === config.ownerId;
   const trustedCustomerName = (s) => typeof s === 'string' && s.length >= 2 && s.length <= 90 &&
@@ -240,7 +238,6 @@ export function createOwnerTelegramWebhook({
       const message = update.message;
       if (!fromOwner(message?.from, message?.chat) || typeof message?.text !== 'string') return res.sendStatus(200);
       const input = message.text.trim();
-      void Promise.resolve().then(() => onChat({ channel: 'telegram-owner', conversationId: config.ownerId, eventId: String(update.update_id), role: 'user', text: input })).catch(() => {});
       const preference = /^\/remember\s+(language|tone|length)\s+([a-z]{3,12})$/iu.exec(input);
       if (preference || /^\/forget_preferences$/iu.test(input)) {
         if (!memory) await send('Is bot mein Geniffy preference memory abhi enabled nahi hai.');
@@ -284,9 +281,8 @@ export function createOwnerTelegramWebhook({
       if (/^(?:today.s sales|today sales|aaj ki sales)[.!?]?$/iu.test(input)) command = { kind: 'sales' };
       if (command.kind === 'unsupported') {
         const preferences = await getPreferences();
-        const memories = await Promise.race([Promise.resolve().then(() => recallChat({ channel: 'telegram-owner', conversationId: config.ownerId, text: input })).catch(() => []), new Promise(resolve => setTimeout(() => resolve([]), 1000))]);
         command = await interpretQuestion(input, undefined, { history: chat.recent(), preferences,
-          memories, lastRead: now().getTime() - lastReadAt < 2 * 60 * 60_000 ? lastRead : '' });
+          lastRead: now().getTime() - lastReadAt < 2 * 60 * 60_000 ? lastRead : '' });
       }
       if (['summary', 'sales', 'customers', 'shop_name', 'customer_list'].includes(command?.kind)) {
         lastRead = command.kind; lastReadAt = now().getTime();
