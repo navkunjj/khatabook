@@ -409,6 +409,9 @@ export async function updateProduct(rawProductId, body = {}, { shopKey = 'primar
     }
     updates.totalStock = nextTotal;
   }
+  if (body.expectedTotalStock !== undefined && (body.totalStock === undefined || !Number.isFinite(body.expectedTotalStock) || body.expectedTotalStock < 0)) {
+    throw createHttpError(400, 'Expected total stock is invalid.');
+  }
 
   const nextName = updates.normalizedName || existing.normalizedName;
   const nextUnit = updates.unit || existing.unit;
@@ -429,6 +432,7 @@ export async function updateProduct(rawProductId, body = {}, { shopKey = 'primar
       productId,
       shopKey,
       ...(updates.totalStock !== undefined ? { reservedStock: { $lte: updates.totalStock } } : {}),
+      ...(body.expectedTotalStock !== undefined ? { totalStock: body.expectedTotalStock } : {}),
     },
     { $set: updates },
     { new: true }
@@ -437,7 +441,7 @@ export async function updateProduct(rawProductId, body = {}, { shopKey = 'primar
   if (!updated) {
     throw createHttpError(
       409,
-      'Could not update stock because reserved stock changed concurrently. Please retry.'
+      'Stock changed while you were editing. Refresh inventory and try again.'
     );
   }
   return serializeProduct(updated);

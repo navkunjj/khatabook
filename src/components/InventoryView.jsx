@@ -137,11 +137,11 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
       setError('Enter a product name (at least 2 characters).');
       return;
     }
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
+    if (!sellingPrice.trim() || !Number.isFinite(priceNum) || priceNum < 0) {
       setError('Enter a valid selling price (0 or greater).');
       return;
     }
-    if (!Number.isFinite(stockNum) || stockNum < 0) {
+    if (!totalStock.trim() || !Number.isFinite(stockNum) || stockNum < 0) {
       setError('Total stock must be 0 or greater.');
       return;
     }
@@ -152,8 +152,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
 
     setSaving(true);
     setError('');
-    const result = await onSaveProduct(
-      {
+    const values = {
         name: cleanName,
         category: category.trim() || 'General',
         description: description.trim(),
@@ -163,7 +162,14 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
         lowStockThreshold: thresholdNum,
         aliases,
         active,
-      },
+      };
+    const updates = editingProduct ? Object.fromEntries(Object.entries(values).filter(([key, value]) => {
+      if (key === 'aliases') return value !== (editingProduct.aliases || []).join(', ');
+      return value !== editingProduct[key];
+    })) : values;
+    if (editingProduct && Object.hasOwn(updates, 'totalStock')) updates.expectedTotalStock = editingProduct.totalStock;
+    const result = await onSaveProduct(
+      updates,
       editingProduct?.productId
     );
     setSaving(false);
@@ -231,7 +237,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
                 id="prd-price"
                 type="number"
                 min="0"
-                step="0.5"
+                step="0.01"
                 placeholder="e.g. 52"
                 value={sellingPrice}
                 onChange={(e) => setSellingPrice(e.target.value)}
@@ -268,7 +274,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
                 id="prd-stock"
                 type="number"
                 min="0"
-                step="0.5"
+                step="0.001"
                 value={totalStock}
                 onChange={(e) => setTotalStock(e.target.value)}
                 required
@@ -287,7 +293,7 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
                 id="prd-threshold"
                 type="number"
                 min="0"
-                step="0.5"
+                step="0.001"
                 value={lowStockThreshold}
                 onChange={(e) => setLowStockThreshold(e.target.value)}
               />
@@ -335,7 +341,13 @@ function ProductFormModal({ isOpen, editingProduct, onClose, onSaveProduct, onDe
         </div>
 
         <div className="modal-foot">
-          {editingProduct && <button className="link-btn inv-delete-btn" type="button" disabled={saving || editingProduct.reservedStock > 0} onClick={async () => { await onDeleteProduct(editingProduct.productId); onClose(); }}>{t('delete')}</button>}
+          {editingProduct && <button className="link-btn inv-delete-btn" type="button" disabled={saving || editingProduct.reservedStock > 0} onClick={async () => {
+            if (!window.confirm(`Delete ${editingProduct.name} from inventory?`)) return;
+            setSaving(true);
+            const result = await onDeleteProduct(editingProduct.productId);
+            setSaving(false);
+            if (result.ok) onClose(); else setError(result.message || 'Could not delete product.');
+          }}>{t('delete')}</button>}
           <button className="btn btn--secondary" type="button" onClick={onClose}>
             {t('cancel')}
           </button>
@@ -403,11 +415,11 @@ export function InventoryView({
     setModalOpen(true);
   }
 
-  function receiveStock(product) {
+  async function receiveStock(product) {
     const amount = Number(received[product.productId]);
     if (!Number.isFinite(amount) || amount <= 0) return;
-    onAdjustStock(product.productId, amount);
-    setReceived((current) => ({ ...current, [product.productId]: '' }));
+    const result = await onAdjustStock(product.productId, amount);
+    if (result.ok) setReceived((current) => ({ ...current, [product.productId]: '' }));
   }
 
   return (
@@ -481,6 +493,7 @@ export function InventoryView({
                   <th scope="col">{t('colAvailable')}</th>
                   <th scope="col">{t('colSold')}</th>
                   <th scope="col">{t('colStatus')}</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -541,6 +554,7 @@ export function InventoryView({
                       <td data-label={t('colStatus')}>
                         <span className={`inv-badge ${statusClass}`}>{statusText}</span>
                       </td>
+                      <td data-label="Actions"><button type="button" className="btn btn--secondary btn--sm" onClick={() => openEdit(p)}>Edit product / price</button></td>
                     </tr>
                   );
                 })}

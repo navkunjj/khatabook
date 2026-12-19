@@ -67,10 +67,15 @@ export default function ProductDemandView({ onProductAdded, onDemandChanged } = 
     setError('');
     try {
       await productsApi.create({ name: item.productName, category: 'General', sellingPrice, totalStock, unit: unit.trim(), lowStockThreshold: 5, active: true });
-      await productDemandApi.dismiss(item.productName);
-      setData((current) => ({ ...current, products: current.products.filter((row) => row.productName !== item.productName) }));
       setAdding(null); setPrice(''); setStock(''); setUnit('piece');
-      onProductAdded?.(); onDemandChanged?.();
+      onProductAdded?.();
+      try {
+        await productDemandApi.dismiss(item.productName);
+        setData((current) => ({ ...current, products: current.products.filter((row) => row.productName !== item.productName) }));
+        onDemandChanged?.();
+      } catch {
+        setError('Product inventory mein save ho gaya, lekin demand remove nahi hui. Is item ko manually dismiss karein.');
+      }
     } catch (err) {
       setError(err.message || 'Could not add this item to inventory.');
     } finally { setBusy(''); }

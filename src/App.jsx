@@ -339,8 +339,10 @@ export default function App() {
       await productsApi.adjustStock(productId, { delta });
       await refreshProducts();
       showSyncMessage('Stock updated');
+      return { ok: true };
     } catch (error) {
       showSyncMessage(error.message || 'Could not adjust stock.');
+      return { ok: false, message: error.message };
     } finally {
       setBusyProductId('');
     }
@@ -365,8 +367,10 @@ export default function App() {
       await productsApi.remove(productId);
       await refreshProducts();
       showSyncMessage('Product deleted');
+      return { ok: true };
     } catch (error) {
       showSyncMessage(error.message || 'Could not delete product.');
+      return { ok: false, message: error.message };
     } finally {
       setBusyProductId('');
     }
