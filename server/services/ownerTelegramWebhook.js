@@ -10,7 +10,7 @@ import { fmtINR } from '../../src/data/initialKhata.js';
 import { formatIndiaDateTime, indiaBusinessDate } from '../../src/utils/businessTime.js';
 import { parseOwnerTelegramCommand } from './ownerTelegramCommands.js';
 import { createOwnerChatSession, interpretOwnerQuestion } from './ownerTelegramAI.js';
-import { createOwnerTelegramMemory } from './ownerTelegramMemory.js';
+import { createOwnerTelegramMemory, extractOwnerPreferences } from './ownerTelegramMemory.js';
 
 const draftSchema = new mongoose.Schema({
   _id: String,
@@ -153,11 +153,35 @@ const hint = 'Namaste! Main shop ka hisaab update kar sakta hoon.\n'
 export function createOwnerTelegramWebhook({
   config, store = ownerTelegramStore(), now = () => new Date(), fetchImpl = globalThis.fetch, interpretQuestion = interpretOwnerQuestion,
   memory = createOwnerTelegramMemory({ ownerId: config?.ownerId }), loadShop = async () => null,
+  onChat = async () => {},
+  recallChat = async () => [],
   lookupProducts = lookupProductsByQuery, listCatalog = listActiveCatalog, correctProducts = correctTelegramProductNames,
 } = {}) {
   const router = express.Router();
   const proof = hash(config.secret);
   const chat = createOwnerChatSession(() => now().getTime());
+  let sessionPreferences = {};
+  let lastRead = '';
+  let lastReadAt = 0;
+  let cachedPreferences = {};
+  let preferencesExpireAt = 0;
+  let preferencesLoading = null;
+  let preferenceRevision = 0;
+  async function getPreferences() {
+    if (memory && now().getTime() >= preferencesExpireAt) {
+      if (!preferencesLoading) {
+        const revision = preferenceRevision;
+        preferencesLoading = Promise.resolve().then(() => memory.recall()).then((value) => {
+          if (revision === preferenceRevision) {
+            cachedPreferences = value || {};
+            preferencesExpireAt = now().getTime() + 60000;
+          }
+        }).catch(() => {}).finally(() => { preferencesLoading = null; });
+      }
+      await Promise.race([preferencesLoading, new Promise((resolve) => setTimeout(resolve, 800))]);
+    }
+    return { ...cachedPreferences, ...sessionPreferences };
+  }
   const call = async (method, body) => {
     const response = await fetchImpl('https://api.telegram.org/bot' + config.token + '/' + method, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -165,10 +189,10 @@ export function createOwnerTelegramWebhook({
     });
     if (!response.ok || (await response.json()).ok !== true) throw new Error('Telegram owner reply failed.');
   };
-  const send = (text, replyMarkup) => call('sendMessage', {
+  const send = async (text, replyMarkup) => { await call('sendMessage', {
     chat_id: config.ownerId, text, link_preview_options: { is_disabled: true },
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-  });
+  }); void Promise.resolve().then(() => onChat({ channel: 'telegram-owner', conversationId: config.ownerId, role: 'assistant', text })).catch(() => {}); };
   const fromOwner = (from, chat) => from?.is_bot === false && chat?.type === 'private' &&
     String(from.id) === config.ownerId && String(chat.id) === config.ownerId;
   const trustedCustomerName = (s) => typeof s === 'string' && s.length >= 2 && s.length <= 90 &&
@@ -216,24 +240,38 @@ export function createOwnerTelegramWebhook({
       const message = update.message;
       if (!fromOwner(message?.from, message?.chat) || typeof message?.text !== 'string') return res.sendStatus(200);
       const input = message.text.trim();
+      void Promise.resolve().then(() => onChat({ channel: 'telegram-owner', conversationId: config.ownerId, eventId: String(update.update_id), role: 'user', text: input })).catch(() => {});
       const preference = /^\/remember\s+(language|tone|length)\s+([a-z]{3,12})$/iu.exec(input);
       if (preference || /^\/forget_preferences$/iu.test(input)) {
         if (!memory) await send('Is bot mein Geniffy preference memory abhi enabled nahi hai.');
         else if (preference) {
           const saved = await memory.save(preference[1].toLowerCase(), preference[2].toLowerCase());
+          if (saved) { preferenceRevision++; sessionPreferences[preference[1].toLowerCase()] = preference[2].toLowerCase(); }
           await send(saved ? 'Preference Geniffy mein save ho gayi.' : 'Preference save confirm nahi hui. Example: /remember language hinglish');
         } else {
           const removed = await memory.forget();
+          if (removed) { preferenceRevision++; sessionPreferences = {}; cachedPreferences = {}; preferencesExpireAt = 0; }
           await send(removed ? 'Owner preferences hata di gayi hain. Hisaab aur customer preferences nahi badle.' : 'Deletion confirm nahi hui. Kuch der baad dobara try kijiye.');
         }
         return res.sendStatus(200);
       }
       if (/^\/reset(?:@\w{1,32})?$/iu.test(input)) {
         chat.clear();
+        lastRead = '';
         await send('Recent chat clear kar di. Hisaab ya pending entries nahi badli.');
         return res.sendStatus(200);
       }
       if (/^\/start(?:@\w{1,32})?$/iu.test(input)) { await send(hint); return res.sendStatus(200); }
+      const explicitPreferences = extractOwnerPreferences(input);
+      for (const [key, value] of Object.entries(explicitPreferences)) {
+        if (cachedPreferences[key] !== value && memory) {
+          const revision = preferenceRevision;
+          void memory.save(key, value).then((saved) => {
+            if (saved && revision === preferenceRevision && sessionPreferences[key] === value) cachedPreferences[key] = value;
+          }).catch(() => {});
+        }
+        sessionPreferences[key] = value;
+      }
       if (/^(?:hi+|hey+|hello+|namaste|namaskar|salaam|good morning|good evening|নমস্কার|হ্যালো|नमस्ते|नमस्कार)(?:\s+(?:ji|bhai|bot|there))?[!.?]*$/iu.test(input)) {
         const reply = 'Namaste! Bataiye, aaj dukaan ke liye kya karna hai?';
         await send(reply);
@@ -245,8 +283,13 @@ export function createOwnerTelegramWebhook({
       if (/^(?:customer count|total customers|kitne customers hain)[.!?]?$/iu.test(input)) command = { kind: 'customers' };
       if (/^(?:today.s sales|today sales|aaj ki sales)[.!?]?$/iu.test(input)) command = { kind: 'sales' };
       if (command.kind === 'unsupported') {
-        const preferences = memory ? await memory.recall().catch(() => ({})) : {};
-        command = await interpretQuestion(input, undefined, { history: chat.recent(), preferences });
+        const preferences = await getPreferences();
+        const memories = await Promise.race([Promise.resolve().then(() => recallChat({ channel: 'telegram-owner', conversationId: config.ownerId, text: input })).catch(() => []), new Promise(resolve => setTimeout(() => resolve([]), 1000))]);
+        command = await interpretQuestion(input, undefined, { history: chat.recent(), preferences,
+          memories, lastRead: now().getTime() - lastReadAt < 2 * 60 * 60_000 ? lastRead : '' });
+      }
+      if (['summary', 'sales', 'customers', 'shop_name', 'customer_list'].includes(command?.kind)) {
+        lastRead = command.kind; lastReadAt = now().getTime();
       }
       if (command?.kind === 'chat' && typeof command.reply === 'string' && command.reply.trim()) {
         await send(command.reply);

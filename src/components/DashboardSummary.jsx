@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import './dashboard.css';
 import { ArrowDownIcon, ArrowUpIcon, InventoryIcon, OrdersIcon, TransferIcon } from './Icons';
 import { fmtINR } from '../data/initialKhata';
@@ -17,7 +18,7 @@ function Arrow() {
 function Metric({ variant, icon, label, value, detail, action, onClick }) {
   return (
     <button className={`dash-metric dash-metric--${variant}`} type="button" onClick={onClick}>
-      <span className="dash-metric-top"><span className="dash-metric-icon">{icon}</span><Arrow /></span>
+      <span className="dash-metric-top"><span className="dash-metric-icon">{icon}</span></span>
       <span className="dash-metric-label">{label}</span>
       <strong className="dash-metric-value num">{value}</strong>
       {detail && <span className="dash-metric-detail">{detail}</span>}
@@ -31,6 +32,13 @@ export function DashboardSummary({
   ledgerReady, ordersReady, inventoryReady, actions,
 }) {
   const { t } = useI18n();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setNow(new Date());
+    const timer = window.setInterval(refresh, 10000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, []);
   const stagesLabels = {
     awaiting_confirmation: t('stageAwaitingCustomer'),
     pending: t('stageNeedsApproval'),
@@ -38,7 +46,7 @@ export function DashboardSummary({
   };
   const accounts = (count) => `${count} ${count === 1 ? t('accountSingle') : t('accountPlural')}`;
 
-  const stats = dashboardTotals(customers, transactions);
+  const stats = dashboardTotals(customers, transactions, now);
   const openOrders = orders.filter((order) => OPEN_ORDER_STATUSES.includes(order.status));
   const stages = OPEN_ORDER_STATUSES.map((status) => {
     const loaded = openOrders.filter((order) => order.status === status).length;
@@ -53,12 +61,13 @@ export function DashboardSummary({
   return (
     <div className="dash-summary">
       <header className="dash-heading">
-        <h1>{t('shopOverview')}</h1>
-        <span className="dash-date">{indDate.format(new Date())} <span aria-hidden="true">&middot;</span> IST</span>
+        <div><span className="dash-eyebrow">YOUR BUSINESS AT A GLANCE</span><h1>{t('shopOverview')}</h1><p className="dash-intro">Your daily shop activity, all in one place.</p></div>
+        <span className="dash-date">{indDate.format(now)} <span aria-hidden="true">&middot;</span> IST</span>
       </header>
 
       {actions}
 
+      <div className="dash-summary-label">Today's summary <span>Live shop data</span></div>
       <section className="dash-metrics" aria-label={t('collectionsAria')}>
         <section className="dash-cash" aria-label={t('paymentsTodayAria')}>
           <div className="dash-cash-top"><span className="dash-metric-icon"><TransferIcon /></span></div>

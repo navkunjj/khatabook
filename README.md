@@ -57,7 +57,6 @@ khatabook/
 │       ├── Icons.jsx
 │       ├── Modals.jsx
 │       ├── Sidebar.jsx
-│       ├── SmartMemoryCard.jsx
 │       └── Views.jsx
 ├── vite.config.js                   # Proxies /api to http://localhost:5000
 ├── .env.example                     # Sample environment variables

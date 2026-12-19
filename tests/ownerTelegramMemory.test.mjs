@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createOwnerTelegramMemory} from '../server/services/ownerTelegramMemory.js';
+import {createOwnerTelegramMemory, extractOwnerPreferences} from '../server/services/ownerTelegramMemory.js';
 
 const env={GENIFFY_ASSISTANT_MEMORY_ENABLED:'1',GENIFFY_ASSISTANT_SCOPE_KEY:'fixture-scope-key-not-a-real-secret-0000'};
 function fake(){
@@ -30,4 +30,11 @@ test('owner memory is opt in and only stores typed preferences under an opaque o
   assert.equal(erased.length,1);
   assert.deepEqual(await one.recall(),{});
   assert.deepEqual(await two.recall(),{tone:'formal'});
+});
+
+test('natural preference capture accepts only explicit language instructions', () => {
+  assert.deepEqual(extractOwnerPreferences('Hinglish me baat karo'), { language: 'hinglish' });
+  assert.deepEqual(extractOwnerPreferences('Please reply in English'), { language: 'english' });
+  assert.deepEqual(extractOwnerPreferences('English me baat mat karo'), {});
+  assert.deepEqual(extractOwnerPreferences('Customer Rohan English me baat karo'), {});
 });

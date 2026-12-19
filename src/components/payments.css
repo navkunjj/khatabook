@@ -28,6 +28,10 @@
 .payments-status--paid { color: #16613e; background: #e6f5eb; }
 .payments-status--due { color: #80530c; background: #fff2d9; }
 .payments-status--unknown { color: #69756e; background: #edf1ee; }
+.payments-stamp { display: block; width: 72px; max-width: 100%; height: auto; transform: rotate(-5deg); transform-origin: center; }
+.payments-stamp--paid { width: 68px; }
+.payments-stamp--unpaid { width: 76px; }
+.payments-stamp--partial { width: 70px; }
 .payments-due { color: #a24333; font-weight: 700; }
 .payments-received { color: #186844; }
 .payments-activity-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #edf2ee; font-size: .86rem; }

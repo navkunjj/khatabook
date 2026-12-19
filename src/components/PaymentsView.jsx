@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fmtINR } from '../data/initialKhata';
 import { formatIndiaDateTime } from '../utils/businessTime';
 import { ordersApi } from '../api';
+import paidStamp from '../assets/payment-stamps/paid.png';
+import unpaidStamp from '../assets/payment-stamps/unpaid.png';
+import partialStamp from '../assets/payment-stamps/partial.png';
 import './payments.css';
 
 const amount = (paise) => fmtINR((Number(paise) || 0) / 100);
+const stamps = { Paid: paidStamp, Unpaid: unpaidStamp, Partial: partialStamp };
 
 export default function PaymentsView() {
   const [data, setData] = useState({ orders: [], receipts: [] });
@@ -78,7 +82,7 @@ export default function PaymentsView() {
       <div className="payments-table-wrap"><table className="payments-table"><thead><tr><th>Customer / Order</th><th>Order total</th><th>Paid</th><th>Remaining</th><th>Status</th><th></th></tr></thead><tbody>
         {filtered.map((order) => { const s = order.settlement; const due = s ? Math.max(0, s.totalPaise - s.paidPaise) : null; const label = !s ? 'Not recorded' : due === 0 ? 'Paid' : s.paidPaise ? 'Partial' : 'Unpaid'; return <tr key={order.orderId}>
           <td><strong>{order.customerName}</strong><small>{order.orderId} · {formatIndiaDateTime(order.completedAt)}</small><details><summary>View items</summary><ul>{order.items.map((item, index) => <li key={index}>{item.name} · {item.quantity} {item.unit} {Number.isFinite(item.subtotal) ? `— ${fmtINR(item.subtotal)}` : ''}</li>)}</ul></details></td>
-          <td>{s ? amount(s.totalPaise) : order.quoteTotalPaise > 0 ? amount(order.quoteTotalPaise) : '—'}</td><td>{s ? amount(s.paidPaise) : '—'}</td><td className={due > 0 ? 'payments-due' : ''}>{s ? amount(due) : '—'}</td><td><span className={`payments-status payments-status--${!s ? 'unknown' : due === 0 ? 'paid' : 'due'}`}>{label}</span>{s?.synced === false && <small>Ledger sync pending</small>}</td><td>{(s || (order.customerId && order.quoteTotalPaise > 0)) && <button className="link-btn" type="button" onClick={() => openEdit(order)}>Manage</button>}</td>
+          <td>{s ? amount(s.totalPaise) : order.quoteTotalPaise > 0 ? amount(order.quoteTotalPaise) : '—'}</td><td>{s ? amount(s.paidPaise) : '—'}</td><td className={due > 0 ? 'payments-due' : ''}>{s ? amount(due) : '—'}</td><td>{stamps[label] ? <img className={`payments-stamp payments-stamp--${label.toLowerCase()}`} src={stamps[label]} alt={label} /> : <span className="payments-status payments-status--unknown">{label}</span>}{s?.synced === false && <small>Ledger sync pending</small>}</td><td>{(s || (order.customerId && order.quoteTotalPaise > 0)) && <button className="link-btn" type="button" onClick={() => openEdit(order)}>Manage</button>}</td>
         </tr>; })}
       </tbody></table>{!filtered.length && <p className="payments-empty">No order payments found.</p>}</div>
       <div className="payments-section-head"><div><h2>Payment activity</h2><p>Order receipts, corrections and customer payments.</p></div></div>

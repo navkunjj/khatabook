@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dashboardTotals } from '../src/utils/dashboardTotals.js';
+import { dashboardTotals, dailyReceipts } from '../src/utils/dashboardTotals.js';
 
 const now = new Date('2026-12-18T06:30:00Z');
 const earlier = Date.parse('2026-12-17T18:29:59Z');
@@ -30,4 +30,23 @@ test('signed corrections change the right bucket without counting a second payme
   assert.equal(result.cashPaise, 0);
   assert.equal(result.upiPaise, 10000);
   assert.equal(result.totalReceivedPaise, 10000);
+});
+
+test('calendar and dashboard agree across IST midnight and preserve earlier days', () => {
+  const transactions = [
+    { ts: earlier, type: 'jama', receiptPaise: 2500, paymentMethod: 'cash' },
+    { ts: today, type: 'jama', receiptPaise: 10000, paymentMethod: 'cash' },
+    { ts: today, type: 'udhaar', receiptPaise: -2000, paymentMethod: 'cash' },
+    { ts: today, type: 'jama', amount: 30, paymentMethod: 'upi' },
+    { ts: today, type: 'jama', amount: 500, note: 'Opening balance' },
+    { ts: today, type: 'udhaar', amount: 50, note: 'Credit given' },
+  ];
+  const days = dailyReceipts(transactions);
+  assert.equal(days['2026-12-17'].totalPaise, 2500);
+  assert.equal(days['2026-12-18'].totalPaise, 11000);
+  assert.equal(days['2026-12-18'].cashPaise, 8000);
+  assert.equal(days['2026-12-18'].upiPaise, 3000);
+  assert.equal(days['2026-12-18'].totalPaise, dashboardTotals([], transactions, now).totalReceivedPaise);
+  assert.equal(dashboardTotals([], transactions, new Date('2026-12-18T18:30:00Z')).totalReceivedPaise, 0);
+  assert.equal(days['2026-12-18'].transactions.length, 3);
 });

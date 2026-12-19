@@ -1,0 +1,31 @@
+.income-view { color: #152b24; display: grid; gap: 18px; }
+.income-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.income-heading h1 { margin: 0; font-size: clamp(1.8rem, 3vw, 2.5rem); letter-spacing: -.045em; }
+.income-heading p, .income-note { color: #61756b; margin: 4px 0 0; font-size: .85rem; }
+.income-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(270px, .85fr); gap: 16px; align-items: start; }
+.income-calendar, .income-detail { background: #fff; border: 1px solid #dce5df; border-radius: 14px; padding: 20px; min-width: 0; }
+.income-month { display: flex; justify-content: space-between; align-items: center; text-align: center; margin-bottom: 20px; }
+.income-month h2, .income-detail h2 { margin: 0; font-size: 1.15rem; }
+.income-month span { display: block; color: #61756b; font-size: .75rem; margin-top: 4px; }
+.income-month button { border: 1px solid #dce5df; background: #fff; color: #17634b; border-radius: 8px; width: 38px; height: 38px; font-size: 1.5rem; cursor: pointer; }
+.income-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.income-weekdays { text-align: center; color: #71847a; font-weight: 650; font-size: .7rem; margin-bottom: 8px; }
+.income-day { min-width: 0; min-height: 68px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 5px; padding: 8px; border: 1px solid #edf1ee; border-radius: 8px; background: #f9fbf9; color: #243d32; font: inherit; cursor: pointer; }
+.income-day:hover { border-color: #79ad90; }
+.income-day--selected { border-color: #187451; background: #e6f4e9; }
+.income-day--today span { font-weight: 800; color: #08734b; }
+.income-day small { color: #397255; font-size: .65rem; font-weight: 650; overflow-wrap: anywhere; }
+.income-eyebrow { color: #58816b; font-size: .67rem; font-weight: 750; letter-spacing: .1em; margin: 0 0 5px; }
+.income-detail-label { display: block; color: #61756b; margin-top: 26px; font-size: .8rem; }
+.income-total { display: block; color: #146448; font-size: 2rem; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.income-breakdown { border-block: 1px solid #edf1ee; padding: 10px 0; margin: 18px 0; }
+.income-breakdown div, .income-activity li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: .8rem; }
+.income-breakdown span, .income-activity small { color: #6b7f73; }
+.income-detail h3 { font-size: .9rem; margin: 0 0 10px; }
+.income-activity { padding: 0; margin: 0; list-style: none; }
+.income-activity li { border-bottom: 1px solid #edf1ee; }
+.income-activity small { display: block; margin-top: 3px; font-size: .7rem; }
+.income-activity strong { color: #17634b; white-space: nowrap; }
+.income-empty { color: #71847a; font-size: .8rem; }
+@media (max-width: 850px) { .income-layout { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .income-calendar, .income-detail { padding: 13px; } .income-grid { gap: 3px; } .income-day { min-height: 58px; padding: 5px 3px; } .income-day small { font-size: .55rem; } }

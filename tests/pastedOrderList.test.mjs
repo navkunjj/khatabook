@@ -27,3 +27,15 @@ test('catalog fallback handles newline-separated items', async () => {
   assert.equal(result.intent, 'create_order');
   assert.deepEqual(result.items.map((item) => item.name), ['Rice', 'Sugar']);
 });
+
+test('Gemini receives the last verified product as context for a follow-up', async () => {
+  let prompt;
+  const parser = createOrderParser({ provider: { generateJson: async (request) => {
+    prompt = request.userPrompt;
+    return { intent: 'create_order', language: 'hinglish', items: [{ name: 'Rice', quantity: '2', unit: 'kg' }], notes: '', clarificationQuestion: '', ambiguities: [] };
+  } } });
+  await parser.parseMessage('2 kilo de do', { context: { topic: 'product', product: 'Rice', customerName: 'do not send' } });
+  assert.match(prompt, /2 kilo de do/);
+  assert.match(prompt, /Previous verified product.*Rice/);
+  assert.doesNotMatch(prompt, /do not send/);
+});

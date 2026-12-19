@@ -17,6 +17,26 @@ function legacyReceipt(tx) {
   return 0;
 }
 
+export function receiptAmountPaise(tx) {
+  return Number.isSafeInteger(tx.receiptPaise) ? tx.receiptPaise : legacyReceipt(tx);
+}
+
+export function dailyReceipts(transactions) {
+  const days = {};
+  for (const tx of transactions) {
+    if (!Number.isFinite(tx.ts)) continue;
+    const day = indiaBusinessDate(tx.ts);
+    const amount = receiptAmountPaise(tx);
+    if (!day || !amount) continue;
+    const entry = days[day] ||= { totalPaise: 0, cashPaise: 0, upiPaise: 0, unknownPaise: 0, transactions: [] };
+    entry.totalPaise += amount;
+    const bucket = tx.paymentMethod === 'cash' ? 'cashPaise' : tx.paymentMethod === 'upi' ? 'upiPaise' : 'unknownPaise';
+    entry[bucket] += amount;
+    entry.transactions.push({ ...tx, amountPaise: amount });
+  }
+  return days;
+}
+
 export function dashboardTotals(customers, transactions, now = new Date()) {
   const result = { receivablePaise: 0, payablePaise: 0, receivableCount: 0, payableCount: 0,
     cashPaise: 0, upiPaise: 0, unknownPaise: 0, totalReceivedPaise: 0, hasUnknownMethod: false };
@@ -35,7 +55,7 @@ export function dashboardTotals(customers, transactions, now = new Date()) {
     if (!Number.isFinite(tx.ts)) continue;
     const when = new Date(tx.ts);
     if (!Number.isFinite(when.getTime()) || indiaBusinessDate(when) !== today) continue;
-    const amount = Number.isSafeInteger(tx.receiptPaise) ? tx.receiptPaise : legacyReceipt(tx);
+    const amount = receiptAmountPaise(tx);
     if (!amount) continue;
     if (tx.paymentMethod === 'cash') result.cashPaise += amount;
     else if (tx.paymentMethod === 'upi') result.upiPaise += amount;

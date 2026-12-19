@@ -30,6 +30,7 @@ export function Sidebar({
     { id: 'customers', label: t('navCustomers'), icon: <UsersIcon />, count: customerCount },
     { id: 'transactions', label: t('navTransactions'), icon: <TransferIcon /> },
     { id: 'payments', label: 'Payments', icon: <TransferIcon /> },
+    { id: 'income-calendar', label: 'Income Calendar', icon: <TransferIcon /> },
     {
       id: 'inventory',
       label: t('navInventory'),
@@ -47,6 +48,12 @@ export function Sidebar({
     { id: 'product-demand', label: t('navProductDemand'), icon: <InventoryIcon />, count: demandCount || undefined, alert: demandCount > 0 },
     { id: 'reminders', label: t('navReminders'), icon: <BellIcon />, count: reminderCount, alert: true },
     { id: 'settings', label: t('navSettings'), icon: <SettingsIcon /> },
+  ];
+  const groups = [
+    { label: 'OVERVIEW', ids: ['overview'] },
+    { label: 'HISAAB', ids: ['customers', 'transactions', 'payments', 'income-calendar'] },
+    { label: 'SHOP', ids: ['inventory', 'orders', 'product-demand'] },
+    { label: 'MANAGE', ids: ['reminders', 'settings'] },
   ];
 
   return (
@@ -68,14 +75,17 @@ export function Sidebar({
           </a>
 
           <div className="shop-badge">
-            <div className="shop-name">{shop.shopName}</div>
-            <div className="shop-sub">{shop.city}</div>
+            <span className="shop-badge-avatar" aria-hidden="true">{(shop.shopName || 'S').trim().charAt(0).toUpperCase()}</span>
+            <div className="shop-badge-info"><div className="shop-name">{shop.shopName}</div>
+            <div className="shop-sub">{shop.city || t('shopOwner')}</div></div>
           </div>
         </div>
 
         <nav className="sidebar-nav">
+          {groups.map((group) => <div className="nav-group" key={group.label}>
+          <div className="nav-section-label">{group.label}</div>
           <ul className="nav-list" role="list">
-            {navItems.map((item) => (
+            {navItems.filter((item) => group.ids.includes(item.id)).map((item) => (
               <li key={item.id}>
                 <button
                   className="nav-item"
@@ -94,6 +104,7 @@ export function Sidebar({
               </li>
             ))}
           </ul>
+          </div>)}
         </nav>
 
         <div className="sidebar-foot">

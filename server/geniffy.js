@@ -7,14 +7,11 @@ const REMINDER_LANGUAGES = new Set(['english', 'hinglish', 'hindi']);
 const REMINDER_TONES = new Set(['polite', 'friendly', 'formal']);
 const REMINDER_LENGTHS = new Set(['short', 'standard']);
 
-const SECRET_OR_PII_PATTERNS = [
+const SECRET_PATTERNS = [
   /gnf_live_/i,
   /mongodb\+srv:\/\//i,
   /sk-[a-zA-Z0-9]{16,}/,
-  /(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/,
-  /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
 ];
-const CUSTOMER_OR_FINANCIAL_MEMORY_PATTERN = /\b(customer|customers|order|orders|balance|balances|transaction|transactions|udhaar|jama|ledger)\b/i;
 
 let cachedKey = '';
 let cachedSpace = '';
@@ -55,14 +52,9 @@ function serializeMemory(memory) {
   };
 }
 
-function assertSafePreferenceText(text, { forMemory = false } = {}) {
-  if (SECRET_OR_PII_PATTERNS.some((pattern) => pattern.test(text))) {
-    const err = new Error('Save shopkeeper preferences or store rules only. Do not include customer phone numbers, emails, or API keys.');
-    err.statusCode = 400;
-    throw err;
-  }
-  if (forMemory && CUSTOMER_OR_FINANCIAL_MEMORY_PATTERN.test(text)) {
-    const err = new Error('Store shop preferences and operating rules only. Customer, order, balance, and transaction data stay in MongoDB.');
+function assertSafePreferenceText(text) {
+  if (SECRET_PATTERNS.some((pattern) => pattern.test(text))) {
+    const err = new Error('Do not include API keys or database credentials in memory.');
     err.statusCode = 400;
     throw err;
   }
@@ -159,7 +151,7 @@ export async function saveShopkeeperMemory({ text, category = 'preference' }) {
     err.statusCode = 400;
     throw err;
   }
-  assertSafePreferenceText(cleanText, { forMemory: true });
+  assertSafePreferenceText(cleanText);
 
   const mem = getSpaceClient();
   if (!mem) {

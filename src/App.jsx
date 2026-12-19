@@ -5,6 +5,10 @@ import { khataApi, ordersApi, productsApi } from './api';
 import { Sidebar } from './components/Sidebar';
 import ProductDemandView from './components/ProductDemandView.jsx';
 import PaymentsView from './components/PaymentsView.jsx';
+import IncomeCalendar from './components/IncomeCalendar.jsx';
+import NewOrderAlert from './components/NewOrderAlert.jsx';
+import WebsiteAssistant from './components/WebsiteAssistant.jsx';
+import { createOrderAlertTracker } from './utils/orderAlerts';
 import { Header } from './components/Header';
 import {
   CustomersView,
@@ -47,6 +51,11 @@ export default function App() {
   const [txFilter, setTxFilter] = useState('all');
   const [orderFilter, setOrderFilter] = useState('pending');
   const [orders, setOrders] = useState([]);
+  const [orderAlerts, setOrderAlerts] = useState([]);
+  const orderAlertTracker = useRef(null);
+  const orderRequestSequence = useRef(0);
+  const latestOrderResponse = useRef(0);
+  if (!orderAlertTracker.current) orderAlertTracker.current = createOrderAlertTracker();
   const [orderCounts, setOrderCounts] = useState({
     all: 0,
     awaiting_confirmation: 0,
@@ -137,10 +146,14 @@ export default function App() {
       .catch((error) => active && setSyncMessage(error.message || 'Ledger unavailable. Try refreshing.'))
       .finally(() => active && setIsLoading(false));
 
+    const initialOrderRequest = ++orderRequestSequence.current;
     ordersApi
       .list({ status: 'all' })
       .then(({ orders: savedOrders, counts }) => {
-        if (!active) return;
+        if (!active || initialOrderRequest < latestOrderResponse.current) return;
+        latestOrderResponse.current = initialOrderRequest;
+        const fresh = orderAlertTracker.current.observe(savedOrders || []);
+        if (fresh.length) setOrderAlerts((previous) => [...previous, ...fresh]);
         setOrders(savedOrders || []);
         if (counts) { setOrderCounts(counts); setOrdersReady(true); }
       })
@@ -162,11 +175,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const refresh = () => {
       if (document.visibilityState === 'hidden') return;
+      const orderRequest = ++orderRequestSequence.current;
       ordersApi
         .list({ status: 'all' })
         .then(({ orders: savedOrders, counts }) => {
+          if (orderRequest < latestOrderResponse.current) return;
+          latestOrderResponse.current = orderRequest;
+          const fresh = orderAlertTracker.current.observe(savedOrders || []);
+          if (fresh.length) setOrderAlerts((previous) => [...previous, ...fresh]);
           setOrders(savedOrders || []);
           if (counts) { setOrderCounts(counts); setOrdersReady(true); }
         })
@@ -185,8 +203,12 @@ export default function App() {
           if (Array.isArray(savedCustomers)) { setCustomers(savedCustomers); setLedgerReady(true); }
         })
         .catch(() => {});
-    }, 10000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(refresh, 10000);
+    const onVisibility = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('khatabook-assistant-update', refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('khatabook-assistant-update', refresh); };
   }, []);
 
   function showSyncMessage(message) {
@@ -266,6 +288,7 @@ export default function App() {
   async function handleCreateOrder(orderData, idempotencyKey) {
     try {
       const { order } = await ordersApi.create(orderData, idempotencyKey);
+      orderAlertTracker.current.markSeen(order.orderId);
       setOrders((prev) => [order, ...prev]);
       setOrderCounts((prev) => ({
         ...prev,
@@ -495,6 +518,8 @@ export default function App() {
 
             {activeView === 'payments' && <PaymentsView />}
 
+            {activeView === 'income-calendar' && <IncomeCalendar transactions={allTransactions} ready={ledgerReady} />}
+
             {activeView === 'inventory' && (
               <InventoryView
                 products={products}
@@ -591,6 +616,10 @@ export default function App() {
         onSend={(customerId, message) => khataApi.sendTelegramReminder(customerId, message)}
         onClose={() => setReminderCustomer(null)}
       />
+      <NewOrderAlert order={orderAlerts[0]} remaining={orderAlerts.length}
+        onDismiss={() => setOrderAlerts((previous) => previous.slice(1))}
+        onView={() => { setOrderAlerts((previous) => previous.slice(1)); handleSelectView('orders', 'pending'); }} />
+      <WebsiteAssistant />
     </LanguageProvider>
   );
 }

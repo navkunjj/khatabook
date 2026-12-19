@@ -132,7 +132,7 @@ STRICT RULES:
 2. Allowed "intent" values:
    - "create_order": Customer is clearly ordering one or more specific products with clear quantities (e.g. "2 kg rice aur 1 milk packet bhej do", "1 kg chini chahiye").
    - "browse_catalog": Customer wants to see the shop's product list / menu / rates (e.g. "Products dikhao", "Kya kya milta hai?", "Show product catalog").
-   - "price_inquiry": Customer is asking the price, rate, or availability of one or more specific products without placing an order yet (e.g. "Rice ka price?", "Bhai chini aur chawal ka rate kya hai?", "Atta available hai?").
+   - "price_inquiry": Customer is asking the price, rate, or availability of one or more specific products without placing an order yet, including a message containing only a product name (e.g. "चावल", "Rice ka price?", "Bhai chini aur chawal ka rate kya hai?").
    - "check_total": Customer is asking for the total amount of their current pending quotation (e.g. "Mera total kitna hua?", "Total bill batao").
    - "confirm_order": Customer explicitly wants to confirm their current quotation (e.g. "Order confirm karo", "Haan confirm kar do").
    - "cancel_order": Customer wants to cancel their current quotation or order (e.g. "Cancel kar do", "Order cancel karo").
@@ -146,7 +146,7 @@ STRICT RULES:
 5. Extract optional delivery/packing instructions into "notes" (e.g. "evening pickup", "deliver to house"). Use "" if none.
 6. NEVER invent products, quantities, prices, stock availability, or totals.
 7. NEVER accept, reject, or set any order status.
-8. When "intent" is "needs_clarification", list unclear points in "ambiguities" and write a polite, short "clarificationQuestion" in the same language as the customer (Hindi, Hinglish, or English).
+8. When "intent" is "needs_clarification", preserve identifiable product names in items with empty quantity where needed, list unclear points in "ambiguities" and write a polite, short "clarificationQuestion" in the same language as the customer (Hindi, Hinglish, or English).
 9. When "intent" is anything other than "needs_clarification", set "clarificationQuestion" to "" and "ambiguities" to [].`;
 
 export class OrderParserError extends Error {
@@ -387,7 +387,7 @@ export function createOrderParser({ provider, env } = {}) {
     isConfigured: () =>
       typeof activeProvider.isConfigured === 'function' ? activeProvider.isConfigured() : true,
 
-    async parseMessage(messageText) {
+    async parseMessage(messageText, { context = {} } = {}) {
       const cleanMessage = typeof messageText === 'string' ? messageText.trim() : '';
       if (!cleanMessage) {
         throw new OrderParserError('EMPTY_MESSAGE', 'Customer message text is required.', 400);
@@ -408,9 +408,12 @@ export function createOrderParser({ provider, env } = {}) {
         );
       }
 
+      const previousProduct = context.topic === 'product' && typeof context.product === 'string'
+        ? context.product.trim().slice(0, 120) : '';
+      const previousContext = previousProduct ? `\nPrevious verified product (context only): ${JSON.stringify(previousProduct)}. Use it only when the latest message clearly refers back to that product; never invent a quantity or confirm an order.` : '';
       const rawOutput = await activeProvider.generateJson({
         systemPrompt: ORDER_PARSER_SYSTEM_PROMPT,
-        userPrompt: `Customer Telegram message:\n"""\n${cleanMessage}\n"""`,
+        userPrompt: `Customer Telegram message:\n"""\n${cleanMessage}\n"""${previousContext}`,
         responseSchema: PARSED_ORDER_JSON_SCHEMA,
       });
 

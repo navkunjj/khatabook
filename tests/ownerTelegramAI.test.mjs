@@ -30,9 +30,19 @@ test('Gemini answers normal owner chat and receives bounded recent context', asy
   const history = [{ message: 'How should I organize shelves?', reply: 'Keep fast selling items at eye level.' },
     { message: 'Phone 9999999999', reply: 'Saved' }, { message: 'Rohan ka balance 200', reply: 'Noted' }];
   assert.deepEqual(await interpretOwnerQuestion('Aur simple batao', p, { history }), { kind: 'chat', reply: 'Bilkul, pehle stock check karo.' });
-  assert.deepEqual(calls[0].recentChat, history.slice(0, 1));
+  assert.deepEqual(calls[0].recentChat, history);
   assert.equal(await interpretOwnerQuestion('my password is testfixture', p).then(r => r.kind), 'unsupported');
   assert.equal(calls.length, 1);
+});
+
+test('Gemini receives only an allowed previous read type for fresh follow-ups', async () => {
+  const prompts = [];
+  const p = { generateJson: async ({ userPrompt }) => { prompts.push(JSON.parse(userPrompt)); return { kind: 'summary' }; } };
+  await interpretOwnerQuestion('aur ab?', p, { lastRead: 'summary', preferences: { language: 'hinglish' } });
+  await interpretOwnerQuestion('aur ab?', p, { lastRead: 'Rohan balance 100' });
+  assert.equal(prompts[0].lastRead, 'summary');
+  assert.deepEqual(prompts[0].replyPreferences, { language: 'hinglish' });
+  assert.equal(prompts[1].lastRead, '');
 });
 
 test('an AI action cannot use old, negated, negative or made-up inputs', async () => {
@@ -46,13 +56,14 @@ test('an AI action cannot use old, negated, negative or made-up inputs', async (
   assert.equal((await interpretOwnerQuestion('Rohan ne cash me 200 diye', provider(payment))).paymentMethod, 'cash');
 });
 
-test('owner chat history is limited, ignores ledger details, and expires or resets', () => {
+test('owner chat history includes ledger details, ignores credentials, and expires or resets', () => {
   let time = 100;
   const chat = createOwnerChatSession(() => time);
   chat.remember('Rohan balance 200', 'Noted');
+  chat.remember('my password is fixture', 'Noted');
   for (const name of ['a','b','c','d','e']) chat.remember('organizing shelves ' + name, 'keep similar items together');
-  assert.equal(chat.recent().length, 5);
-  assert.match(chat.recent()[0].message, /shelves a/);
+  assert.equal(chat.recent().length, 6);
+  assert.match(chat.recent()[0].message, /balance/);
   chat.remember('print numbers from 1 to 100', 'use a loop');
   assert.equal(chat.recent().at(-1).message, 'print numbers from 1 to 100');
   time += 121 * 60 * 1000;

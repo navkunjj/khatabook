@@ -2341,3 +2341,54 @@ svg {
   .inv-table td[data-label="Stock details"] { align-items: flex-start; flex-direction: column; gap: 3px; }
   .inv-stock-detail { width: 100%; }
 }
+
+/* A calmer, bill-book inspired workspace shared by every screen. */
+:root {
+  --bg-canvas: #f3f6fb; --bg-surface: #fff; --bg-subtle: #f1f5fa; --bg-hover: #edf3fc;
+  --primary: #245ecb; --primary-hover: #194ba9; --muted-green: #eaf1ff;
+  --text-main: #19263a; --text-secondary: #62718a; --text-muted: #8491a3;
+  --border: #e5ebf3; --border-strong: #d5dfeb;
+  --sidebar-w: 236px; --topbar-h: 66px; --radius-md: 8px; --radius-lg: 12px;
+}
+.sidebar { background: #fff; padding: 20px 14px 14px; border-color: #e5ebf3; gap: 24px; }
+.brand { gap: 10px; padding: 2px 7px; color: #d93446; }
+.brand-mark { width: 34px; height: 34px; border-radius: 9px; background: #dc3549; }
+.brand-name { font-size: 1.2rem; letter-spacing: -.04em; }
+.shop-badge { display: flex; align-items: center; gap: 10px; padding: 12px; margin-top: 10px; background: #f3f6fa; border: 0; border-radius: 10px; }
+.shop-badge-avatar { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #ffbf3f; color: #fff; font-size: 1.05rem; font-weight: 700; }
+.shop-badge-info { min-width: 0; }
+.shop-name { font-size: .83rem; }
+.shop-sub { margin-top: 3px; font-size: .73rem; }
+.nav-section-label { padding: 0 9px 10px; color: #8494ad; font-size: .66rem; font-weight: 700; letter-spacing: .1em; }
+.nav-list { gap: 4px; }
+.nav-item { min-height: 41px; padding: 9px 10px; border-radius: 8px; color: #52647f; font-size: .81rem; }
+.nav-item[aria-current="page"] { background: #eaf1ff; color: #245ecb; font-weight: 700; }
+.nav-item:hover { background: #f1f5fb; }
+.topbar { background: rgba(255,255,255,.96); border-color: var(--border); }
+.header-shop { color: #1c2b41; font-weight: 700; }
+.search-field { background: #f5f7fb; border-color: #e6ecf4; border-radius: 8px; }
+.btn, .quick-btn { border-radius: 8px; }
+.btn--primary { background: #245ecb; border-color: #245ecb; }
+.main-content { background: #f3f6fb; }
+.page-title { color: #17263d; letter-spacing: -.035em; }
+.page-sub { color: #72819a; }
+.card, .dash-panel, .dash-metric, .demand-row, .demand-state { border-color: #e3eaf3; border-radius: 12px; box-shadow: 0 4px 18px rgba(32,56,94,.035); }
+.card-head { border-color: #edf1f6; }
+.card-title { color: #1b2a41; }
+.link-btn, .dash-text-action { color: #245ecb; }
+.seg-group { background: #eaf0f8; border-radius: 9px; padding: 4px; }
+.seg-btn[aria-pressed="true"] { background: #fff; color: #245ecb; border-radius: 6px; box-shadow: 0 1px 4px rgba(26,49,88,.1); }
+.tx-table th { background: #f7f9fc; color: #7a8aa1; text-transform: uppercase; letter-spacing: .055em; font-size: .68rem; }
+.tx-table td { border-color: #edf1f6; }
+.dash-eyebrow { display: block; margin-bottom: 6px; color: #6682b0; font-size: .66rem; font-weight: 750; letter-spacing: .12em; }
+.dash-intro { margin-top: 5px; color: #75849a; font-size: .85rem; }
+.dash-heading h1 { color: #192a43; letter-spacing: -.045em; }
+.dash-date { background: #fff; border-color: #e0e8f2; color: #657895; }
+.dash-cash { background: #245ecb; border-color: #245ecb; box-shadow: 0 8px 22px rgba(36,94,203,.18); }
+.dash-stage { background: #f5f8fc; border-color: #e7edf5; }
+.quick-btn--in { background: #245ecb; border-color: #245ecb; }
+.modal-card { border-radius: 14px; box-shadow: 0 20px 70px rgba(22,40,73,.22); }
+@media (max-width: 700px) {
+  .sidebar { padding-top: 18px; }
+  .dash-intro { font-size: .78rem; }
+}

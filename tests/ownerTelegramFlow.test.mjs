@@ -97,3 +97,28 @@ test('owner can read status and ledger writes require a confirmation', async () 
     assert.equal(posted, 1);
   } finally { await new Promise((resolve) => listener.close(resolve)); }
 });
+
+test('owner preferences and recent read context reach Gemini without sending raw chat to Geniffy', async () => {
+  const config = { ownerId: '123456', token: 'synthetic-token', secret: 'synthetic-owner-secret-for-testing-123456' };
+  const saved = []; const prompts = [];
+  const memory = { recall: async () => ({ tone: 'friendly' }), save: async (key, value) => { saved.push([key, value]); return true; } };
+  const app = express();
+  app.use(createOwnerTelegramWebhook({ config, memory,
+    store: { summary: async () => ({ customerCount: 0, completed: 0, salesPaise: 0, openOrders: 0, lowStock: 0 }) },
+    interpretQuestion: async (_text, _provider, context) => { prompts.push(context); return { kind: 'chat', reply: 'Bilkul bhai!' }; },
+    fetchImpl: async () => Response.json({ ok: true }),
+  }));
+  const listener = await new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
+  const url = `http://127.0.0.1:${listener.address().port}/`;
+  const post = (id, text) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': config.secret }, body: JSON.stringify({ update_id: id, message: { from: { id: 123456, is_bot: false }, chat: { id: 123456, type: 'private' }, text } }) });
+  try {
+    await post(1, 'Hinglish me baat karo');
+    assert.deepEqual(saved, [['language', 'hinglish']]);
+    assert.equal(prompts[0].preferences.language, 'hinglish');
+    await post(2, 'shop status');
+    await post(3, 'aur ab?');
+    assert.equal(prompts.at(-1).lastRead, 'summary');
+    assert.equal(prompts.at(-1).history[0].message, 'Hinglish me baat karo');
+    assert.deepEqual(saved, [['language', 'hinglish']]);
+  } finally { await new Promise(resolve => listener.close(resolve)); }
+});

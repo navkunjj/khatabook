@@ -25,3 +25,24 @@ test('keeps the original request if Gemini is unavailable', async () => {
   const result = await correctTelegramProductNames(parsed, { lookupProducts: async () => { throw new Error('unavailable'); }, listCatalog: async () => catalog, provider: {} });
   assert.deepEqual(result, parsed);
 });
+
+test('passes Hinglish typo and customer message to Gemini and uses only a catalog ID', async () => {
+  let prompt;
+  const result = await correctTelegramProductNames({ intent: 'price_inquiry', items: [{ name: 'chwal', quantity: '', unit: '' }] }, {
+    message: 'chwal hai kya?', lookupProducts: async () => [{ status: 'not_found' }],
+    listCatalog: async () => [{ productId: 'rice', name: 'Rice', unit: '1kg', active: true }],
+    provider: { generateJson: async (request) => { prompt = request; return { matches: [{ index: 0, productIds: ['rice'] }] }; } },
+  });
+  assert.match(prompt.systemPrompt, /chwal/);
+  assert.equal(JSON.parse(prompt.userPrompt).message, 'chwal hai kya?');
+  assert.equal(result.items[0].name, 'Rice');
+});
+
+test('resolves a named product when Gemini asks for its missing quantity', async () => {
+  const result = await correctTelegramProductNames({ intent: 'needs_clarification', clarificationQuestion: 'Kitna chahiye?', items: [{ name: 'चावल', quantity: '', unit: '' }] }, {
+    lookupProducts: async () => [{ status: 'not_found' }], listCatalog: async () => [{ productId: 'rice', name: 'Rice', unit: '1kg' }],
+    provider: { generateJson: async () => ({ matches: [{ index: 0, productIds: ['rice'] }] }) },
+  });
+  assert.equal(result.intent, 'needs_clarification');
+  assert.equal(result.items[0].name, 'Rice');
+});

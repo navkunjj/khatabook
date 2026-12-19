@@ -131,6 +131,8 @@ export function createHostedTelegramWebhook({
   lookupCatalogProducts = lookupProductsByQuery,
   loadShop = async () => null,
   onProductDemand,
+  onChat = async () => {},
+  recallChat = async () => [],
   updateReminderPreference = async ({ chatId, userId, optOut }) => {
     const result = await Customer.updateOne(
       { telegramChatId: chatId, telegramUserId: userId },
@@ -202,7 +204,11 @@ export function createHostedTelegramWebhook({
     } else if (production && !scope.getStore()) {
       throw new Error('Telegram callback outside private chat.');
     }
-    return fetchImpl(url, { ...options, body: JSON.stringify(body), signal: AbortSignal.timeout(6500) });
+    const response = await fetchImpl(url, { ...options, body: JSON.stringify(body), signal: AbortSignal.timeout(6500) });
+    if (production && method === 'sendMessage' && response.ok && typeof body.text === 'string') {
+      void Promise.resolve().then(() => onChat({ channel: 'telegram-customer', conversationId: body.chat_id, role: 'assistant', text: body.text })).catch(() => {});
+    }
+    return response;
   }
 
   const assistantKey = String(env.GENIFFY_ASSISTANT_API_KEY || '').trim();
@@ -212,13 +218,24 @@ export function createHostedTelegramWebhook({
     token,
     fetchImpl: relay,
     listCatalog,
+    recallChat,
     parseMessage: production
       ? async (text, options) => {
         try {
-          const parsed = await createOrderParser({ env }).parseMessage(text);
-          return await correctTelegramProductNames(parsed, { lookupProducts: lookupCatalogProducts, listCatalog, provider: createLlmProvider({ env }) });
+          const parsed = await createOrderParser({ env }).parseMessage(text, options);
+          // A short quantity-only reply must use the already verified product and
+          // the actual quantity in the message, never a model-invented value.
+          if (options?.context?.topic === 'product' && /^(?:(?:haan|han|haa|yes|ji|हाँ|हां|जी)[,\s]+)?[\s\d०-९০-৯.]+(?:kg|kilo|किलो|किग्रा|g|gram|ग्राम|l|litre|लीटर|ml|packet|पैकेट|piece|पीस)?\s*(?:चाहिए|दे दो|chahiye|de do)?[.!?]*$/iu.test(text.trim())) {
+            const contextual = await fallbackParser(text, options);
+            return contextual;
+          }
+          return await correctTelegramProductNames(parsed, { lookupProducts: lookupCatalogProducts, listCatalog, provider: createLlmProvider({ env }), message: text });
         }
-        catch { return fallbackParser(text, options); }
+        catch (error) {
+          const code = ['AI_NOT_CONFIGURED', 'NOT_CONFIGURED', 'UNSUPPORTED_PROVIDER', 'TIMEOUT', 'NETWORK_ERROR', 'PROVIDER_HTTP_ERROR', 'PROVIDER_BLOCKED', 'PROVIDER_INCOMPLETE', 'EMPTY_RESPONSE', 'MALFORMED_AI_OUTPUT', 'INCOMPLETE_AI_OUTPUT'].includes(error?.code) ? error.code : 'OTHER';
+          console.warn('Telegram order AI unavailable; using catalog fallback:', code);
+          return fallbackParser(text, options);
+        }
       }
       : createCatalogDemoParser({ listCatalog }),
     interpretConversation: production
@@ -261,6 +278,7 @@ export function createHostedTelegramWebhook({
       return res.json({ ok: true });
     }
     active.add(chatId);
+    if (production && update.message?.text) void Promise.resolve().then(() => onChat({ channel: 'telegram-customer', conversationId: chatId, eventId: String(update.update_id), role: 'user', text: update.message.text })).catch(() => {});
     let claimed = false;
     try {
       if (receipts) {
