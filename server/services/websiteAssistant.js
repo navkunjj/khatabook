@@ -123,6 +123,14 @@ function websiteReadIntent(text) {
   return '';
 }
 
+function isAmbiguousKhataEntry(text) {
+  const q = text.normalize('NFKC').toLowerCase();
+  return /\b(?:khata|khaata|khate|hisaab|hisab)\b/u.test(q) &&
+    /\b(?:add|ad|jod|jodo|jodna|dal|daal|likh)\b/u.test(q) && /\d/u.test(q) &&
+    !/\b(?:udhar|udhaar|credit|payment|paid|jama|received|cash|upi)\b/u.test(q) &&
+    !/\b(?:nahi|nahin|mat|not|don't|example|agar|if)\b/u.test(q);
+}
+
 export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), interpret = interpretOwnerQuestion,
   statsStore = createWebsiteStatsStore(),
   changeStore = createWebsiteChangeStore(),
@@ -135,6 +143,7 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
     try {
       const text = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
       if (!text || text.length > 900) return res.status(400).json({ message: 'Please enter a message of up to 900 characters.' });
+      if (isAmbiguousKhataEntry(text)) return res.json({ reply: 'Ye amount udhaar jodna hai ya customer se mili payment? Kripya naam aur amount ke saath “udhaar jodo” ya “payment mili” likhiye.' });
       const completion = parseWebsiteCompletion(text);
       if (completion) {
         // Settlement uses the existing order dialog and endpoint, never AI-provided payment data.
@@ -197,8 +206,12 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
       if (kind === 'shop_name') return result(`Aapki dukaan ka naam: ${clean((await loadShop())?.shopName) || 'Settings mein naam nahi mila'}.`, { lastRead: kind });
       if (['summary', 'sales', 'customers', 'open_orders'].includes(kind)) {
         const data = await store.summary(now());
-        const sales = `Aaj ki sales: ${money(data.salesPaise)} (${data.completed} completed orders).`;
-        return result(kind === 'sales' ? sales : kind === 'customers' ? `Total customers: ${data.customerCount}` : kind === 'open_orders' ? `Abhi open orders: ${data.openOrders} (confirmation, approval ya completion ka wait kar rahe hain).` : `${sales}\nCustomers: ${data.customerCount}\nOpen orders: ${data.openOrders}\nLow/out of stock products: ${data.lowStock}`, { lastRead: kind });
+        const sales = `Aaj completed orders ki value: ${money(data.salesPaise)} (${data.completed} orders).`;
+        if (kind === 'summary') {
+          const totals = await statsStore.receivedToday(now());
+          return result(`Aaj received payment (dashboard): ${money(totals.totalReceivedPaise)}.\n${sales}\nCustomers: ${data.customerCount}\nOpen orders: ${data.openOrders}\nLow/out of stock products: ${data.lowStock}`, { lastRead: kind });
+        }
+        return result(kind === 'sales' ? sales : kind === 'customers' ? `Total customers: ${data.customerCount}` : `Abhi open orders: ${data.openOrders} (confirmation, approval ya completion ka wait kar rahe hain).`, { lastRead: kind });
       }
       if (kind === 'customer_list') {
         const page = Number.isInteger(command.page) && command.page >= 1 && command.page <= 999 ? command.page : 1;

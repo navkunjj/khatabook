@@ -44,6 +44,18 @@ test('website payment and pending questions use distinct current shop data', asy
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+test('ambiguous khata amount asks whether it is credit or payment without creating an entry', async () => {
+  const app = express(); app.use(express.json());
+  app.use(createWebsiteAssistantRouter({ memory: null, interpret: async () => assert.fail('Ambiguous entry must be clarified') }));
+  const server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'harsh ka khata me 500 ad kro' }) });
+    const data = await response.json();
+    assert.match(data.reply, /udhaar.*payment/i);
+    assert.equal(data.confirmation, undefined);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('received totals match dashboard accounting and pending excludes accepted orders', async () => {
   const queries = [];
   const store = createWebsiteStatsStore({
@@ -71,13 +83,15 @@ test('website assistant uses owner AI context and requires confirmation before a
     post: async () => { writes++; return { customer: { name: 'Rohan Kumar', balance: 300 } }; },
   };
   const app = express(); app.use(express.json());
-  app.use(createWebsiteAssistantRouter({ store, memory: null, interpret: async (text, _provider, context) => { prompts.push({ text, context }); return { kind: 'chat', reply: 'Bilkul bhai.' }; } }));
+  app.use(createWebsiteAssistantRouter({ store, memory: null, statsStore: { receivedToday: async () => ({ totalReceivedPaise: 2000 }) }, interpret: async (text, _provider, context) => { prompts.push({ text, context }); return { kind: 'chat', reply: 'Bilkul bhai.' }; } }));
   const listener = await new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
   const base = `http://127.0.0.1:${listener.address().port}`;
   const post = async (path, body) => { const response = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: response.status, data: await response.json() }; };
   try {
     const summary = await post('/chat', { message: 'shop status' });
     assert.match(summary.data.reply, /50/);
+    assert.match(summary.data.reply, /received payment \(dashboard\):.*20/i);
+    assert.match(summary.data.reply, /completed orders ki value:.*50/i);
     assert.equal(summary.data.lastRead, 'summary');
     const chat = await post('/chat', { message: 'aur batao', history: [{ message: 'hello', reply: 'hi' }], lastRead: 'summary' });
     assert.equal(chat.data.reply, 'Bilkul bhai.');
