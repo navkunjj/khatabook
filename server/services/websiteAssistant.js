@@ -116,6 +116,7 @@ function websiteReadIntent(text) {
   // Only informational questions; never intercept an instruction to record payment.
   if (/\b(?:add|record|save|update|entry|kar do|kr do|likh|jod)\b/u.test(q)) return '';
   if (/\b(?:order|orders)\b/u.test(q) && /\b(?:pending|approval)\b/u.test(q) && /\b(?:kitne|kitna|how many|count|number|total)\b/u.test(q)) return 'pending_orders';
+  if (/\b(?:order|orders)\b/u.test(q) && /\b(?:open|unfinished)\b/u.test(q) && /\b(?:kitne|kitna|how many|count|number|total)\b/u.test(q) && !/\b(?:kal|yesterday|last|pichle|pichhle|week|month|mahine)\b|\d/u.test(q)) return 'open_orders';
   if (/\b(?:payment|payments|received|recieved|receive|collection|jama)\b/u.test(q) && /\b(?:kitna|kitne|how much|total|amount)\b/u.test(q) && !/\b(?:customer|customers|se|from|kaun|who|kis)\b/u.test(q)) {
     return /\b(?:kal|yesterday|last|pichle|pichhle|week|month|mahine)\b|\d/u.test(q) ? 'received_date_unsupported' : 'received_today';
   }
@@ -194,10 +195,10 @@ export function createWebsiteAssistantRouter({ store = ownerTelegramStore(), int
         return result(`Approval ke liye pending orders: ${count}.`, { lastRead: kind });
       }
       if (kind === 'shop_name') return result(`Aapki dukaan ka naam: ${clean((await loadShop())?.shopName) || 'Settings mein naam nahi mila'}.`, { lastRead: kind });
-      if (['summary', 'sales', 'customers'].includes(kind)) {
+      if (['summary', 'sales', 'customers', 'open_orders'].includes(kind)) {
         const data = await store.summary(now());
         const sales = `Aaj ki sales: ${money(data.salesPaise)} (${data.completed} completed orders).`;
-        return result(kind === 'sales' ? sales : kind === 'customers' ? `Total customers: ${data.customerCount}` : `${sales}\nCustomers: ${data.customerCount}\nOpen orders: ${data.openOrders}\nLow/out of stock products: ${data.lowStock}`, { lastRead: kind });
+        return result(kind === 'sales' ? sales : kind === 'customers' ? `Total customers: ${data.customerCount}` : kind === 'open_orders' ? `Abhi open orders: ${data.openOrders} (confirmation, approval ya completion ka wait kar rahe hain).` : `${sales}\nCustomers: ${data.customerCount}\nOpen orders: ${data.openOrders}\nLow/out of stock products: ${data.lowStock}`, { lastRead: kind });
       }
       if (kind === 'customer_list') {
         const page = Number.isInteger(command.page) && command.page >= 1 && command.page <= 999 ? command.page : 1;

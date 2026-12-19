@@ -30,6 +30,7 @@ test('website payment and pending questions use distinct current shop data', asy
   const app = express(); app.use(express.json());
   app.use(createWebsiteAssistantRouter({ memory: null,
     statsStore: { receivedToday: async () => ({ totalReceivedPaise: 43800, cashPaise: 16800, upiPaise: 1000, unknownPaise: 26000 }), pendingOrders: async () => 3 },
+    store: { summary: async () => ({ salesPaise: 0, completed: 0, customerCount: 0, openOrders: 7, lowStock: 0 }) },
     interpret: async () => { aiCalls++; return { kind: 'sales' }; },
   }));
   const server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
@@ -38,6 +39,7 @@ test('website payment and pending questions use distinct current shop data', asy
     assert.match(await ask('aj kitna payment mila'), /438/);
     assert.match(await ask('recieved kitna hau'), /438/);
     assert.match(await ask('kitne orders pending hai'), /pending orders: 3/i);
+    assert.match(await ask('kitne open orders hai'), /open orders: 7/i);
     assert.equal(aiCalls, 0);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

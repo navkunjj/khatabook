@@ -284,7 +284,7 @@ export function createOwnerTelegramWebhook({
         command = await interpretQuestion(input, undefined, { history: chat.recent(), preferences,
           lastRead: now().getTime() - lastReadAt < 2 * 60 * 60_000 ? lastRead : '' });
       }
-      if (['summary', 'sales', 'customers', 'shop_name', 'customer_list'].includes(command?.kind)) {
+      if (['summary', 'sales', 'customers', 'open_orders', 'shop_name', 'customer_list'].includes(command?.kind)) {
         lastRead = command.kind; lastReadAt = now().getTime();
       }
       if (command?.kind === 'chat' && typeof command.reply === 'string' && command.reply.trim()) {
@@ -325,10 +325,10 @@ export function createOwnerTelegramWebhook({
         }
         return res.sendStatus(200);
       }
-      if (['summary', 'sales', 'customers'].includes(command.kind)) {
+      if (['summary', 'sales', 'customers', 'open_orders'].includes(command.kind)) {
         const data = await store.summary(now());
         const sales = 'Aaj ki sales: ' + money(data.salesPaise) + ' (' + data.completed + ' completed orders).';
-        await send(command.kind === 'sales' ? sales : command.kind === 'customers' ? 'Total customers: ' + data.customerCount :
+        await send(command.kind === 'sales' ? sales : command.kind === 'customers' ? 'Total customers: ' + data.customerCount : command.kind === 'open_orders' ? 'Abhi open orders: ' + data.openOrders + ' (confirmation, approval ya completion ka wait kar rahe hain).' :
           sales + '\nCustomers: ' + data.customerCount + '\nOpen orders: ' + data.openOrders + '\nLow/out of stock products: ' + data.lowStock);
         return res.sendStatus(200);
       }
