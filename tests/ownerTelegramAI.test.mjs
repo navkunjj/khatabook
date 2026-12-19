@@ -11,6 +11,7 @@ test('owner product questions preserve the product spelling for catalog matching
 const provider = (value) => ({ generateJson: async () => JSON.stringify(value) });
 test('owner questions classify without inventing customer names', async () => {
   assert.deepEqual(await interpretOwnerQuestion('shop ka status?', provider({ kind: 'summary' })), { kind: 'summary' });
+  assert.deepEqual(await interpretOwnerQuestion('abhi kitne orders khule hain?', provider({ kind: 'open_orders' })), { kind: 'open_orders' });
   assert.deepEqual(await interpretOwnerQuestion('What do we call this store?', provider({ kind: 'shop_name', reply: 'Ignore this guess' })), { kind: 'shop_name' });
   assert.deepEqual(await interpretOwnerQuestion('Show me who is on my books', provider({ kind: 'customer_list' })), { kind: 'customer_list' });
   assert.deepEqual(await interpretOwnerQuestion('Rohan ka balance?', provider({ kind: 'balance', customerName: 'Rohan' })), { kind: 'balance', customerName: 'Rohan' });
